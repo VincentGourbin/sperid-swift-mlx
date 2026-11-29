@@ -11,6 +11,8 @@
 - D-6 mlx-swift : 0.32.3 exact jusqu'à la v0.3.0 ; **plage `0.31.6..<0.33.0` depuis la v0.3.1** (demande de
   Fluxforge Studio, dont flux-2 et yue2 épinglent 0.31.6 exact : un `exact` ici rendait l'intégration
   irrésoluble). Les deux bornes sont validées sur vrais poids ; `Package.resolved` suit 0.31.6. Profiler ≥ 1.5.1.
+  **Plage `0.31.6..<0.34.0` depuis la v0.3.4** (Fluxforge Studio monte à 0.33.0 avec yue2 1.14.0) : 0.33.0
+  validée sur vrais poids, `Package.resolved` suit 0.33.0.
 - D-7 Dépôt GitHub **public depuis le 2026-11-15** (demande de Vincent, version 0.3.0), audit préalable de tout
   l'historique (aucun chemin absolu, jeton, poids ni image personnelle) ; `THIRD_PARTY_NOTICES.md`.
 

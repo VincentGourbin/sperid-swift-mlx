@@ -23,9 +23,9 @@ let package = Package(
     dependencies: [
         // A closed range of validated versions, not `exact`: host apps (Fluxforge Studio, with flux-2 and
         // yue2 at exact 0.31.6) must be able to resolve us next to their own pin. Both ends were checked on the
-        // real weights — 0.31.6 (v0.3.1: 62 tests, parity CLI, end-to-end) and 0.32.3 (v0.3.0). Widen the upper
-        // bound only after the same run: mlx-swift has broken API in minor releases before.
-        .package(url: "https://github.com/ml-explore/mlx-swift", "0.31.6"..<"0.33.0"),
+        // real weights — 0.31.6 (v0.3.1: 62 tests, parity CLI, end-to-end), 0.32.3 (v0.3.0) and 0.33.0 (v0.3.4).
+        // Widen the upper bound only after the same run: mlx-swift has broken API in minor releases before.
+        .package(url: "https://github.com/ml-explore/mlx-swift", "0.31.6"..<"0.34.0"),
         .package(url: "https://github.com/apple/swift-argument-parser", from: "1.8.2"),
         // 1.5.1: compiles for iOS (xctrace code behind #if os(macOS)).
         .package(url: "https://github.com/VincentGourbin/swift-mlx-profiler", from: "1.5.1"),
