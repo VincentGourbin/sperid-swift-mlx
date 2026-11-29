@@ -26,7 +26,7 @@ struct GenerateCommand: ParsableCommand {
     @Option(help: "Models directory.") var modelsDir: String?
     @Flag(help: "Also write <name>.glb (mesh with vertex colours).") var glb = false
     @Flag(help: "Also write <name>.usdz (textured mesh, Quick Look / AR).") var usdz = false
-    @Flag(help: "Also write <name>.stl for a 3D printer (100 mm high, flat base; `idol export --stl` for the settings).")
+    @Flag(help: "Also write <name>.stl for a 3D printer (100 mm on the longest side, cut flat where it stands; `idol export --stl` for the settings).")
     var stl = false
     @Option(help: "Profile with swift-mlx-profiler (fineGrained): writes report.txt and trace.json into this folder.")
     var profile: String?
