@@ -55,7 +55,7 @@ let result = try await engine.generate(.url(photoURL), settings: IdolSettings(mo
 try result.writePLY(to: folder.appending(path: "object.ply"))     // 3DGS viewers, Blender 5.3
 try result.writeUSDZ(to: folder.appending(path: "object.usdz"))   // Quick Look / AR (passes usdchecker --arkit)
 try result.writeGLB(to: folder.appending(path: "object.glb"))     // Blender, three.js, Unity
-try result.writeSTL(to: folder.appending(path: "object.stl"))     // 3D printer: watertight, manifold, 100 mm high
+try result.writeSTL(to: folder.appending(path: "object.stl"))     // 3D printer: one closed piece, 100 mm long, standing on a flat base
 ```
 
 ```swift

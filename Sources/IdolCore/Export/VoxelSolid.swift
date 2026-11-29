@@ -2,6 +2,7 @@
 // Copyright 2026 Vincent Gourbin
 
 import Foundation
+import simd
 
 /// A binary volume (1 = matter) indexed like `Grid`: `(z * ny + y) * nx + x`. The operations assume (and keep)
 /// an empty border, so the surface extracted from it is closed.
@@ -107,15 +108,71 @@ struct VoxelSolid {
 
     /// Closes cracks narrower than `2r`, then grows every part thinner than `2r` (what an opening by a ball of
     /// radius `r` removes) by `r`: a wire or a sheet ends up at least `2r` thick, thick parts keep their shape.
-    mutating func enforceThickness(radius r: Float) {
+    /// A thin part shorter than `shaveBelow` (cells, its bounding box's longest side) is a wart on a thick body —
+    /// one surface Gaussian standing out — and is shaved instead: grown, every wart became a bead of radius `r`
+    /// (the pearled rim of a cup, dots all over a figure).
+    mutating func enforceThickness(radius r: Float, shaveBelow: Float = 0) {
         guard r >= 0.5 else { return }
         var closed = dilated(r).eroded(r)
         for i in 0..<count where v[i] != 0 { closed.v[i] = 1 }
         let opened = closed.eroded(r).dilated(r)
         var thin = closed
         for i in 0..<count { thin.v[i] = closed.v[i] != 0 && opened.v[i] == 0 ? 1 : 0 }
+        if shaveBelow > 0 {
+            let warts = thin.components26().filter { Float(($0.hi &- $0.lo &+ 1).max()) < shaveBelow }
+            var trial = closed
+            for w in warts { for i in w.cells { trial.v[i] = 0 } }
+            // a short thin part between two masses (a neck, a stem) is a bridge, not a wart: keep it
+            let label = trial.labels6()
+            for w in warts {
+                var touched = Set<Int32>()
+                for i in w.cells { trial.forEachNeighbour6(i) { j in if label[j] != 0 { touched.insert(label[j]) } } }
+                guard touched.count <= 1 else { continue }
+                for i in w.cells { thin.v[i] = 0; closed.v[i] = 0 }
+            }
+        }
         let grown = thin.dilated(r)
         for i in 0..<count { v[i] = closed.v[i] != 0 || grown.v[i] != 0 ? 1 : 0 }
+    }
+
+    /// Face-connected part of every matter cell (0: empty), numbered from 1.
+    func labels6() -> [Int32] {
+        var label = [Int32](repeating: 0, count: count)
+        var next: Int32 = 1
+        var stack: [Int] = []
+        for start in 0..<count where v[start] != 0 && label[start] == 0 {
+            label[start] = next; stack.append(start)
+            while let i = stack.popLast() {
+                forEachNeighbour6(i) { j in if v[j] != 0 && label[j] == 0 { label[j] = next; stack.append(j) } }
+            }
+            next += 1
+        }
+        return label
+    }
+
+    /// Connected parts of the matter, 26-connected (a sheet one cell thick, tilted, is only edge-connected).
+    func components26() -> [(cells: [Int], lo: SIMD3<Int>, hi: SIMD3<Int>)] {
+        var seen = [Bool](repeating: false, count: count)
+        var parts: [(cells: [Int], lo: SIMD3<Int>, hi: SIMD3<Int>)] = []
+        var stack: [Int] = []
+        for start in 0..<count where v[start] != 0 && !seen[start] {
+            var cells: [Int] = []
+            var lo = SIMD3<Int>(repeating: .max), hi = SIMD3<Int>(repeating: .min)
+            seen[start] = true; stack.append(start)
+            while let i = stack.popLast() {
+                cells.append(i)
+                let x = i % nx, y = (i / nx) % ny, z = i / (nx * ny)
+                lo = simd_min(lo, SIMD3(x, y, z)); hi = simd_max(hi, SIMD3(x, y, z))
+                for dz in -1...1 { for dy in -1...1 { for dx in -1...1 {
+                    let (a, b, c) = (x + dx, y + dy, z + dz)
+                    guard a >= 0, b >= 0, c >= 0, a < nx, b < ny, c < nz else { continue }
+                    let j = (c * ny + b) * nx + a
+                    if v[j] != 0 && !seen[j] { seen[j] = true; stack.append(j) }
+                } } }
+            }
+            parts.append((cells, lo, hi))
+        }
+        return parts
     }
 
     private func transform(_ d: inout [Float], axis: Int) {
@@ -167,16 +224,68 @@ struct VoxelSolid {
         for i in 0..<(max(0, min(z, nz)) * slice) { v[i] = 0 }
     }
 
+    /// Lowest and highest cell holding matter on each axis.
+    var bounds: (lo: SIMD3<Int>, hi: SIMD3<Int>)? {
+        var lo = SIMD3(repeating: Int.max), hi = SIMD3(repeating: Int.min)
+        for z in 0..<nz { for y in 0..<ny { for x in 0..<nx where v[index(x, y, z)] != 0 {
+            let p = SIMD3(x, y, z)
+            lo = simd_min(lo, p); hi = simd_max(hi, p)
+        } } }
+        return lo.x <= hi.x ? (lo, hi) : nil
+    }
+
+    /// Centre of mass (x, y, in cells) of the matter at or above `z`.
+    func centreOfMass(above z: Int) -> SIMD2<Float>? {
+        var n = 0, sx = 0.0, sy = 0.0
+        for k in max(0, z)..<nz { for y in 0..<ny { for x in 0..<nx where v[index(x, y, k)] != 0 {
+            n += 1; sx += Double(x); sy += Double(y)
+        } } }
+        return n > 0 ? SIMD2(Float(sx / Double(n)), Float(sy / Double(n))) : nil
+    }
+
+    /// What the object would stand on if everything below `z` were cut away: the contact layer `z`, its area in
+    /// cells, its convex hull, and the distance (cells) from the centre of mass of what stays to the hull's
+    /// edge — negative when the centre of mass falls outside and the object tips over.
+    func stance(cutAt z: Int) -> (area: Int, hull: [SIMD2<Int>], margin: Float)? {
+        guard z >= 0, z < nz, let com = centreOfMass(above: z) else { return nil }
+        var points: [SIMD2<Int>] = []
+        for y in 0..<ny { for x in 0..<nx where v[index(x, y, z)] != 0 { points.append(SIMD2(x, y)) } }
+        let hull = Self.convexHull(points)
+        return (points.count, hull, Self.signedMargin(com, hull))
+    }
+
+    /// Distance from `p` to the edge of a counter-clockwise hull: positive inside, negative outside.
+    static func signedMargin(_ p: SIMD2<Float>, _ hull: [SIMD2<Int>]) -> Float {
+        guard hull.count >= 3 else { return -.infinity }
+        var inside = true, best = Float.infinity
+        for i in hull.indices {
+            let a = SIMD2<Float>(hull[i]), b = SIMD2<Float>(hull[(i + 1) % hull.count])
+            let e = b - a, len2 = max(simd_length_squared(e), 1e-12)
+            if e.x * (p.y - a.y) - e.y * (p.x - a.x) < 0 { inside = false }
+            let t = min(1, max(0, simd_dot(p - a, e) / len2))
+            best = min(best, simd_length(p - a - t * e))
+        }
+        return inside ? best : -best
+    }
+
     /// A slab of `thickness` cells under the lowest matter: the convex hull of what touches the bed (the lowest
     /// `footFraction` of the height — legs, feet), grown by `margin` cells. It overlaps the lowest layer so the
-    /// two are one piece; parts that stick out higher up (handles) leave no mark on it.
-    mutating func addPlinth(thickness: Int, margin: Float, footFraction: Float = 0.1) {
+    /// two are one piece; parts that stick out higher up (handles) leave no mark on it. With `holding`, the hull
+    /// also takes in a disc of radius `margin` around that point (the centre of mass), so the object cannot tip.
+    mutating func addPlinth(thickness: Int, margin: Float, footFraction: Float = 0.1, holding com: SIMD2<Float>? = nil) {
         guard let zr = zRange, thickness > 0 else { return }
         let top = zr.lowerBound + max(1, Int(Float(zr.count) * footFraction))
         var points: [SIMD2<Int>] = []
         for z in zr.lowerBound..<min(top, zr.upperBound + 1) { for y in 0..<ny { for x in 0..<nx where v[index(x, y, z)] != 0 {
             points.append(SIMD2(x, y))
         } } }
+        if let com {
+            for k in 0..<16 {
+                let a = Float(k) * .pi / 8
+                let p = com + margin * SIMD2(cos(a), sin(a))
+                points.append(SIMD2(min(nx - 2, max(1, Int(p.x.rounded()))), min(ny - 2, max(1, Int(p.y.rounded())))))
+            }
+        }
         let hull = Self.convexHull(points)
         guard hull.count >= 3 else { return }
         var footprint = VoxelSolid(nx: nx, ny: ny, nz: 1)
@@ -263,3 +372,16 @@ struct VoxelSolid {
         return added
     }
 }
+
+extension VoxelSolid {
+    /// Blurs the occupancy by a Gaussian of `sigmaCells` (repeated σ = 1 cell passes: variances add) and keeps
+    /// what stays above one half: bumps and pits narrower than about σ go, large forms keep their volume.
+    mutating func smoothForm(sigmaCells: Float, grid: Grid) {
+        let passes = Int((sigmaCells * sigmaCells).rounded())
+        guard passes > 0 else { return }
+        var f = v.map { Float($0) }
+        for _ in 0..<passes { f = grid.blur(f) }
+        v = f.map { $0 >= 0.5 ? 1 : 0 }
+    }
+}
+

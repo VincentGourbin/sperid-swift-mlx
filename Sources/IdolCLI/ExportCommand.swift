@@ -32,13 +32,17 @@ struct ExportCommand: ParsableCommand {
 /// `--stl` and its print settings, shared by `export` and `generate`.
 struct PrintArguments: ParsableArguments {
     @Option(help: "Output .stl for a 3D printer (closed, solid, one piece, millimetres).") var stl: String?
-    @Option(help: "Printed height in mm.") var height: Float = 100
+    @Option(help: "Printed size in mm, on the longest side.") var size: Float = 100
+    @Option(help: "Printed height in mm instead (overrides --size).") var height: Float?
     @Option(help: "Minimum wall / part thickness in mm.") var thickness: Float = 1.2
-    @Option(help: "Base: flat (cut flat) | plinth (slab under the object) | none.") var base = "flat"
+    @Option(help: "Base: flat (cut at the lowest stable height, plinth if none) | plinth (slab under the object) | none.") var base = "flat"
     @Option(help: "Maximum triangles (quadric decimation; 0: none).") var maxTriangles = 200_000
     @Option(help: "Clean-up grid cells over the object's height (finer pits the surface).") var cells: Int?
     @Option(help: "Gaussians below this opacity are ignored for the print solid.") var printMinOpacity: Float?
     @Option(help: "Taubin smoothing passes (removes the voxel steps).") var smoothing: Int?
+    @Option(name: .customLong("smooth-form"), help: "Smooth the form before meshing: Gaussian σ in mm (bumps narrower than about σ go; 0: off).") var smoothForm: Float?
+    @Flag(help: "Turned object (cup, vase, chess piece): make every round slice exactly round about a vertical axis; handles and corners stay as generated.") var revolution = false
+    @Option(name: .customLong("shave-warts"), help: "Thin parts shorter than this many times --thickness are shaved, not thickened into beads (0: thicken all).") var shaveWarts: Float?
 
     static var defaults: PrintArguments { try! PrintArguments.parse([]) }
 
@@ -51,10 +55,14 @@ struct PrintArguments: ParsableArguments {
             case "none": b = .none
             default: throw ValidationError("--base flat | plinth | none")
             }
-            var o = PrintOptions(heightMM: height, minThicknessMM: thickness, base: b, maxTriangles: maxTriangles)
+            var o = PrintOptions(minThicknessMM: thickness, base: b, maxTriangles: maxTriangles)
+            o.size = height.map { .height($0) } ?? .longestSide(size)
             if let cells { o.gridCells = cells }
             if let printMinOpacity { o.minimumOpacity = printMinOpacity }
             if let smoothing { o.smoothingIterations = smoothing }
+            if let smoothForm { o.formSmoothingMM = smoothForm }
+            if let shaveWarts { o.wartShaveFactor = shaveWarts }
+            o.revolution = revolution
             return o
         }
     }

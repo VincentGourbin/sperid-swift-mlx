@@ -119,6 +119,73 @@ struct PrintMeshTests {
         #expect(column >= 3, "plate is \(column) cells thick")
     }
 
+    /// A one-cell nub on a box is a wart: thickened, it became a bead of radius r; shaved, the box is a box.
+    /// The plate above (long) is still thickened.
+    @Test func shortThinWartsAreShavedNotBeaded() {
+        var box = solid(32) { p in abs(p.x - 16) <= 6 && abs(p.y - 16) <= 6 && abs(p.z - 16) <= 6 }
+        box[16, 16, 23] = true                                          // nub on the top face
+        var beaded = box
+        beaded.enforceThickness(radius: 1.5)
+        box.enforceThickness(radius: 1.5, shaveBelow: 6)
+        #expect(beaded[16, 16, 24], "without shaving the nub grows into a bead")
+        #expect(!box[16, 16, 23] && !box[16, 16, 24], "the nub is shaved")
+        #expect(box[16, 16, 22], "the box keeps its top")
+    }
+
+    /// A short thin neck between two boxes is a bridge: shaving it would cut the object in two.
+    @Test func shortThinBridgesAreKept() {
+        var s = solid(32) { p in
+            let left = p.x >= 4 && p.x <= 13, right = p.x >= 17 && p.x <= 26
+            return (left || right) && abs(p.y - 16) <= 4 && abs(p.z - 16) <= 4
+                || (p.x > 13 && p.x < 17 && p.y == 16 && p.z == 16)     // neck: 3 cells long, 1 thick
+        }
+        s.enforceThickness(radius: 1.5, shaveBelow: 6)
+        #expect(s[15, 16, 16], "the neck is kept")
+        #expect(s.keepLargestComponent() == 0, "still one piece")
+    }
+
+    /// A wobbly cup with a handle: `revolve` makes the wall round (every slice's outer radius within half a cell
+    /// of its mean) and keeps the handle.
+    @Test func revolutionRoundsACupAndKeepsItsHandle() {
+        let n = 64, c = 32.0
+        func radius(_ x: Double, _ y: Double, _ z: Double) -> Double {
+            let a = atan2(y - c, x - c)
+            return 18 + 0.9 * sin(3 * a + z / 5)                          // ±0.9 cell, follows the height
+        }
+        var cup = solid(n) { p in
+            let r = ((p.x - c) * (p.x - c) + (p.y - c) * (p.y - c)).squareRoot()
+            let wall = r <= radius(p.x, p.y, p.z) && r >= radius(p.x, p.y, p.z) - 4
+            let floor = r <= radius(p.x, p.y, p.z) && p.z <= 12
+            let handle = p.z >= 24 && p.z <= 44 && abs(p.y - c) <= 1.5 && p.x >= c + 17 && p.x <= c + 26
+                && (p.x >= c + 23 || p.z <= 26 || p.z >= 42)
+            return p.z >= 8 && p.z <= 50 && (wall || floor || handle)
+        }
+        let report = cup.revolve()
+        #expect(report.roundSlices >= 35, "\(report.roundSlices)/\(report.slices) slices round")
+        for z in stride(from: 16, through: 46, by: 6) {
+            var reach: [Double] = []
+            for k in 0..<72 {
+                let a = Double(k) * .pi / 36
+                guard abs(sin(a)) > 0.3 || cos(a) < 0 else { continue }     // not towards the handle
+                var r = 30.0
+                while r > 0, !cup[Int((c + r * cos(a)).rounded()), Int((c + r * sin(a)).rounded()), z] { r -= 0.25 }
+                reach.append(r)
+            }
+            let mean = reach.reduce(0, +) / Double(reach.count)
+            #expect(reach.allSatisfy { abs($0 - mean) <= 1.0 }, "z \(z): \(reach.min()!)…\(reach.max()!)")
+        }
+        #expect(cup[Int(c) + 25, Int(c), 34], "the handle stays")
+    }
+
+    /// A square block is not a turned object: `revolve` leaves it alone.
+    @Test func revolutionLeavesASquareAlone() {
+        let block = solid(48) { p in abs(p.x - 24) <= 12 && abs(p.y - 24) <= 12 && p.z >= 6 && p.z <= 30 }
+        var revolved = block
+        let report = revolved.revolve()
+        #expect(report.roundSlices == 0)
+        #expect(revolved.v == block.v)
+    }
+
     @Test func stlHasTheBinaryLayout() throws {
         let m = mesh(solid(24) { simd_length($0 - SIMD3(repeating: 12)) <= 8 })
         let pm = PrintMesh(positions: m.positions.map { SIMD3<Float>($0) },
@@ -132,5 +199,44 @@ struct PrintMeshTests {
         #expect(data.count == 84 + 50 * m.triangles.count)
         let count = data.subdata(in: 80..<84).withUnsafeBytes { $0.loadUnaligned(as: UInt32.self) }
         #expect(Int(count) == m.triangles.count)
+    }
+
+    // MARK: - Standing on the bed (judged by PrusaSlicer on real objects: Scripts/check-print.sh)
+
+    /// A ball has no flat bottom: `.flat` cuts just deep enough for the contact and the margin, no deeper.
+    @Test func flatBaseCutsARoundBottomUntilItStands() {
+        var ball = solid(48) { simd_length($0 - c) <= 15 }
+        let bottom = ball.zRange!.lowerBound
+        var o = PrintOptions(base: .flat)
+        o.minContactMM2 = 80; o.stabilityMarginMM = 3
+        let stance = PrintPreparation.standUp(&ball, options: o, mmPerCell: 1)
+        #expect(stance.hasPrefix("flat cut"), "\(stance)")
+        let s = ball.stance(cutAt: ball.zRange!.lowerBound)!
+        #expect(s.area >= 80 && s.margin >= 3, "area \(s.area) margin \(s.margin)")
+        #expect(ball.zRange!.lowerBound - bottom <= 3, "cut \(ball.zRange!.lowerBound - bottom) cells: deeper than needed")
+    }
+
+    /// A heavy slab on one thin leg tips over whatever the cut: `.flat` falls back to a plinth that holds the
+    /// centre of mass.
+    @Test func flatBaseFallsBackToAPlinthWhenNoCutStands() {
+        var t = VoxelSolid(nx: 48, ny: 48, nz: 48)
+        for z in 6..<30 { for y in 10..<13 { for x in 10..<13 { t[x, y, z] = true } } }        // leg
+        for z in 30..<36 { for y in 10..<34 { for x in 10..<40 { t[x, y, z] = true } } }       // slab, off-centre
+        #expect(t.stance(cutAt: 6)!.margin < 0)
+        let stance = PrintPreparation.standUp(&t, options: PrintOptions(base: .flat), mmPerCell: 1)
+        #expect(stance.hasPrefix("plinth"), "\(stance)")
+        let s = t.stance(cutAt: t.zRange!.lowerBound)!
+        #expect(s.margin >= 3, "margin \(s.margin) after the plinth")
+    }
+
+    /// The footing of a closed box resting on z = 0: its whole bottom on the bed, centre of mass in the middle.
+    @Test func footingOfABox() {
+        var m = mesh(solid(32) { p in abs(p.x - 16) <= 8 && abs(p.y - 16) <= 5 && p.z >= 4 && p.z <= 20 })
+        let zMin = m.positions.map(\.z).min()!
+        for i in m.positions.indices where m.positions[i].z < zMin + 1.5 { m.positions[i].z = zMin }
+        m.positions = m.positions.map { $0 - SIMD3(0, 0, zMin) }
+        let f = Footing(m)
+        #expect(f.contact > 100, "contact \(f.contact)")
+        #expect(f.margin > 4 && f.margin < 7, "margin \(f.margin)")
     }
 }

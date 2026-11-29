@@ -79,8 +79,10 @@ Other entry points: `PLYReader.read(_:)` (any 3DGS PLY → `GaussianCloud`), `Me
 ### 3D printing — `PrintOptions`, `PrintReport`
 
 ```swift
-let report = try result.writeSTL(to: url, options: PrintOptions(heightMM: 120, minThicknessMM: 1.2, base: .plinth))
-guard report.isPrintable else { … }   // watertight, manifold, one shell, positive volume
+var options = PrintOptions(minThicknessMM: 1.2, base: .flat)   // default size: .longestSide(100)
+options.size = .height(120)
+let report = try result.writeSTL(to: url, options: options)
+guard report.isPrintable else { … }   // closed (watertight, manifold, one shell) and stable (centre of mass over the contact)
 ```
 
 The splat becomes a solid on a voxel grid, then a surface:
@@ -90,13 +92,15 @@ The splat becomes a solid on a voxel grid, then a surface:
 | every Gaussian as an exact extinction kernel (3σ ellipsoid; a ray through a face-on Gaussian loses its α, as in a 3DGS render) | a blurred, point-sampled density put the surface in the Gaussians' tails: every object came out puffy |
 | solid = what a viewer **above or level** cannot see (transmittance 0.5, 17 directions) | the surface sits where a render shows it; the underside, never seen by the model and often open, does not empty the inside; open tops (a foosball's pitch, a cup) stay open |
 | keep the largest piece | floaters would print as loose crumbs |
-| closing + growth of thin parts to `minThicknessMM` | ears, rods, sheets thinner than a nozzle |
-| `base`: `.flat` (cut 2 % of the height), `.plinth` (convex hull of the feet + `plinthMarginMM`), `.none` | something to stand on the bed |
+| optional revolution (`revolution`, off): about a vertical axis fitted on the round slices, each ring's filled share smoothed over radius and height; a slice whose outer radius spreads by ≤ 3 % on ≥ 70 % of its 64 wedges takes that profile within a band (2 cells or 8 % of its radius); the slices just above a round one lose what stands above it; in the other wedges (handles) only the inside is touched | the generator does not know a cup is turned: walls 0.1-0.25 mm out of round, rim 1 mm uneven, deviations that follow the object, not the grid |
+| optional form smoothing (`formSmoothingMM`, σ in mm, off by default): the solid blurred and cut again at one half | flattens the 2-3 mm lumps each surface Gaussian leaves; at 0.6 mm thin frames (glasses) start to go |
+| closing + growth of thin parts to `minThicknessMM`; a thin part shorter than `wartShaveFactor` × that thickness (default 2) is shaved instead, unless it bridges two masses | ears, rods, sheets thinner than a nozzle; grown, every one-Gaussian wart became a bead (the pearled rim of a cup, dots all over a figure) |
+| `base`: `.flat` (the lowest cut, 2-12 % of the height, where the contact is ≥ `minContactMM2` and the centre of mass ≥ `stabilityMarginMM` inside it; a plinth when none exists), `.plinth` (convex hull of the feet + `plinthMarginMM`, always holding the centre of mass), `.none` | standing on the bed: a rounded bottom (the backpack) tipped over on a 2 % cut |
 | ambiguity repair (no 2×2×2 block whose matter or void touches only along an edge or a corner) | the surface is then a 2-manifold by construction |
-| surface nets, 60 Taubin passes, quadric decimation (link condition, no flip) to `maxTriangles` | no voxel steps, no shrinkage, a file a slicer opens quickly |
+| surface nets, 60 Taubin passes, quadric decimation (link condition, no flip) to `maxTriangles`, base pulled back flat (1.5 cells) | no voxel steps, no shrinkage, a file a slicer opens quickly; smoothing had lifted the base rim (foosball: 3 mm² on the bed) |
 
-`gridCells` (default 192 over the height) sets the finest detail. `PrintReport` gives the size in mm, the volume, the shells, the genus, the
-fragments removed and the two checks (each edge shared by two opposite triangles; a single fan per vertex). It
+`size` is `.longestSide(100)` by default (`.height(mm)` as in 0.3.x; `heightMM` is deprecated). `gridCells` (default 192 along that measure) sets the finest detail. `PrintReport` gives the size in mm, the volume, the shells, the genus, the
+fragments removed, the stance (`stance`, `contactMM2`, `stabilityMarginMM`) and the checks (each edge shared by two opposite triangles; a single fan per vertex). It
 takes 3-8 s on an M3 Max. Colour (3MF) is not written yet.
 
 The USDZ / GLB mesh (`MeshExtraction`) uses the same field and solid (no thickness, no base), keeps pieces
