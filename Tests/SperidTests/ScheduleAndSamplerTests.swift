@@ -1,6 +1,8 @@
 // ScheduleAndSamplerTests.swift - Euler grid and systematic resampling
 // Copyright 2026 Vincent Gourbin
 
+import Foundation
+import MLX
 import Testing
 @testable import IdolCore
 
@@ -50,5 +52,37 @@ struct SystematicSamplerTests {
         #expect(SystematicSampler.split(probabilities: [0, 0, 0, 0], count: 8, offset: 0.5) == [2, 2, 2, 2])
         // offset 0 puts u = 0.25 on a boundary: side='left' sends it to bin 0 → [3, 2, 2, 1]
         #expect(SystematicSampler.split(probabilities: [0, 0, 0, 0], count: 8, offset: 0) == [3, 2, 2, 1])
+    }
+}
+
+@Suite("FlowIntegrator")
+struct FlowIntegratorTests {
+    /// dx/dt = λx from t = 1 to 0 on the rescaled grid (r = 3): x(0) = x(1)·e^(−λ). Final error at `steps`.
+    func error(_ integrator: FlowSampler.Integrator, steps: Int, lambda: Float = 1.5) -> Double {
+        let s = FlowSchedule(steps: steps, rescaleT: 3)
+        var x = MLXArray([Float(1)])
+        var previous: (velocity: MLXArray, dt: Float)?
+        for i in 0..<steps {
+            let (t, next) = s.interval(i)
+            let v = lambda * x, dt = Float(t - next)
+            x = FlowSampler.advance(x, velocity: v, previous: previous, dt: dt, integrator: integrator)
+            previous = (v, dt)
+        }
+        return abs(Double(x.item(Float.self)) - Foundation.exp(-Double(lambda)))
+    }
+
+    @Test func eulerIsFirstOrderAndAB2SecondOrder() {
+        let euler = error(.euler, steps: 16) / error(.euler, steps: 32)
+        let ab2 = error(.ab2, steps: 16) / error(.ab2, steps: 32)
+        #expect(euler > 1.8 && euler < 2.3)
+        #expect(ab2 > 3.4 && ab2 < 4.6)
+        #expect(error(.ab2, steps: 16) < error(.euler, steps: 16) / 5)
+    }
+
+    @Test func eulerStepIsUnchangedAndAB2StartsWithIt() {
+        let x = MLXArray([Float(0.3), -1.2]), v = MLXArray([Float(2.5), 0.7]), dt: Float = 0.037
+        let reference = (x - v * dt).asArray(Float.self)
+        #expect(FlowSampler.advance(x, velocity: v, previous: (v * 9, 0.01), dt: dt, integrator: .euler).asArray(Float.self) == reference)
+        #expect(FlowSampler.advance(x, velocity: v, previous: nil, dt: dt, integrator: .ab2).asArray(Float.self) == reference)
     }
 }

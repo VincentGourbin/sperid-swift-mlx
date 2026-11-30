@@ -13,6 +13,8 @@ struct ParityCommand: ParsableCommand {
 
     @Argument(help: "Component: decode | denoise.") var component: String
     @Option(help: "denoise: guidance mode (sequential | batched).") var guidance = "sequential"
+    @Option(help: "denoise: integrator (euler | ab2); the fixture is Euler.") var integrator = "euler"
+    @Option(help: "denoise: steps (default: the request's, 50; the trajectory checkpoints need 50).") var steps: Int?
     @Option(help: "Models directory (default: $SPERID_MODELS_DIR, else ~/Library/Caches/models).")
     var modelsDir: String?
     @Option(help: "Where the Swift .ply files go.") var outDir = ".local-runs/parity"

@@ -15,7 +15,11 @@ extension ParityCommand {
         let config = try IdolConfig.load(from: IdolWeights.config.localURL(in: root))
         let model = try IdolDenoiser.load(modelsDirectory: root, config: config, blockDType: .float16)
         let request = IdolRequest()
-        let schedule = FlowSchedule(steps: request.steps, rescaleT: request.rescaleT)
+        guard let method = FlowSampler.Integrator(rawValue: integrator) else {
+            throw ValidationError("unknown integrator \(integrator) (euler | ab2)")
+        }
+        let schedule = FlowSchedule(steps: steps ?? request.steps, rescaleT: request.rescaleT)
+        let tag = steps == nil && method == .euler ? "" : "_\(integrator)\(schedule.steps)"
         let condition = IdolCondition(feature1: f["feature1"]!, feature2: f["feature2"]!)
         var checkpoints: [Int: (MLXArray, MLXArray)] = [:]
         var current = (f["latent_noise"]!, f["camera_noise"]!)
@@ -24,8 +28,8 @@ extension ParityCommand {
         // Run step by step to observe the sample entering steps 10, 25, 49 (one-step schedules would change t).
         let sample = try FlowSampler.sample(
             denoiser: model, latentNoise: current.0, cameraNoise: current.1, condition: condition, schedule: schedule,
-            cfgStrength: request.cfgStrength, guidance: guidance == "batched" ? .batched : .sequential,
-            observe: { i, x, c in if [9, 24, 48].contains(i) { checkpoints[i + 1] = (x, c) } })
+            cfgStrength: request.cfgStrength, guidance: guidance == "batched" ? .batched : .sequential, integrator: method,
+            observe: { i, x, c in if schedule.steps == 50, [9, 24, 48].contains(i) { checkpoints[i + 1] = (x, c) } })
         current = sample
         let seconds = Date().timeIntervalSince(start)
         var worst: Float = 0
@@ -38,7 +42,7 @@ extension ParityCommand {
         let finalLatent = relL2(sample.latent, f["latent"]!)
         let finalCamera = relL2(sample.camera, f["camera"]!)
         print(String(format: "PARITY INFO denoise.sampling %d steps CFG %.1f %@ in %.1f s (load excluded, not a benchmark)",
-                     schedule.steps, request.cfgStrength, guidance, seconds))
+                     schedule.steps, request.cfgStrength, "\(guidance) \(integrator)", seconds))
         let ok = finalLatent < 2e-2
         print("PARITY \(ok ? "OK" : "FAILED") denoise.final latent relL2=\(finalLatent) camera relL2=\(finalCamera)")
 
@@ -50,8 +54,10 @@ extension ParityCommand {
         var noise = SeededNoise(seed: 0)
         let cloud = decoder.decode(latent: sample.latent, numGaussians: request.numGaussians, noise: &noise).cloud
         try FileManager.default.createDirectory(atPath: outDir, withIntermediateDirectories: true)
-        try PLYWriter.write(cloud, to: URL(fileURLWithPath: "\(outDir)/avocado_swift.ply"))
-        print("PARITY INFO denoise.ply \(outDir)/avocado_swift.ply (\(cloud.count) Gaussians)")
+        try save(arrays: ["latent": sample.latent, "camera": sample.camera],
+                 url: URL(fileURLWithPath: "\(outDir)/avocado_latent\(tag).safetensors"))
+        try PLYWriter.write(cloud, to: URL(fileURLWithPath: "\(outDir)/avocado_swift\(tag).ply"))
+        print("PARITY INFO denoise.ply \(outDir)/avocado_swift\(tag).ply (\(cloud.count) Gaussians)")
         print(ok ? "PARITY OK denoise (final latent relL2 \(finalLatent))" : "PARITY FAILED denoise")
         if !ok { throw ExitCode.failure }
     }

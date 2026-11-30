@@ -22,6 +22,16 @@ public struct IdolCondition {
 }
 
 public enum FlowSampler {
+    /// How a step turns the guided velocity into the next sample. Both cost one guided velocity per step.
+    public enum Integrator: String, CaseIterable, Sendable {
+        /// `x ← x − v_n·h_n`: the reference (`sampler.py`), the default.
+        case euler
+        /// Adams–Bashforth 2 on the non-uniform grid (an extension of this port, after yue2-mlx-swift 1.11.0):
+        /// `x ← x − h_n·((1 + r/2)·v_n − (r/2)·v_{n−1})`, r = h_n / h_{n−1}; the first step is Euler.
+        /// Second order at the same cost per step, so it may reach Euler's result in fewer steps.
+        case ab2
+    }
+
     public enum Guidance: Sendable {
         /// cond and neg as one batch-2 forward (more memory, one dispatch).
         case batched
@@ -34,7 +44,8 @@ public enum FlowSampler {
     /// checked before every step and throws `CancellationError`.
     public static func sample(denoiser: IdolDenoiser, latentNoise: MLXArray, cameraNoise: MLXArray,
                               condition: IdolCondition, schedule: FlowSchedule, cfgStrength: Double,
-                              guidance: Guidance = .sequential, turbo: TurboPhaseState? = nil,
+                              guidance: Guidance = .sequential, integrator: Integrator = .euler,
+                              turbo: TurboPhaseState? = nil,
                               isCancelled: () -> Bool = { false },
                               observe: (_ step: Int, _ latent: MLXArray, _ camera: MLXArray) -> Void = { _, _, _ in })
         throws -> (latent: MLXArray, camera: MLXArray) {
@@ -42,6 +53,7 @@ public enum FlowSampler {
         var cam = cameraNoise.asType(.float32)
         let neg = condition.negative
         let w = Float(cfgStrength)
+        var previous: (vx: MLXArray, vc: MLXArray, dt: Float)?
         for i in 0..<schedule.steps {
             if isCancelled() { throw CancellationError() }
             let stepStart = IdolProfiling.now()
@@ -71,12 +83,22 @@ public enum FlowSampler {
                 }
             }
             let dt = Float(t - next)
-            x = x - vx * dt
-            cam = cam - vc * dt
+            x = advance(x, velocity: vx, previous: previous.map { ($0.vx, $0.dt) }, dt: dt, integrator: integrator)
+            cam = advance(cam, velocity: vc, previous: previous.map { ($0.vc, $0.dt) }, dt: dt, integrator: integrator)
             eval(x, cam)
+            if integrator == .ab2 { previous = (vx, vc, dt) }
             IdolProfiling.step(i, of: schedule.steps, since: stepStart)
             observe(i, x, cam)
         }
         return (x, cam)
+    }
+
+    /// One step from t to t − dt. Euler is exactly `x − v·dt` (bit-identical to the loop before AB2);
+    /// AB2 needs the previous step's velocity and width, and falls back to Euler without them.
+    public static func advance(_ x: MLXArray, velocity v: MLXArray, previous: (velocity: MLXArray, dt: Float)?,
+                               dt: Float, integrator: Integrator) -> MLXArray {
+        guard integrator == .ab2, let p = previous else { return x - v * dt }
+        let half = dt / p.dt / 2
+        return x - ((1 + half) * v - half * p.velocity) * dt
     }
 }
