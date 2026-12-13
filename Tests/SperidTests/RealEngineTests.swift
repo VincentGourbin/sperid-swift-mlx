@@ -27,8 +27,13 @@ struct RealEngineTests {
         try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: dir) }
         try result.writePLY(to: dir.appendingPathComponent("fox.ply"))
-        try result.writeUSDZ(to: dir.appendingPathComponent("fox.usdz"))
-        try result.writeGLB(to: dir.appendingPathComponent("fox.glb"))
+        // the light textured USDZ (default since G-7) and the GLB, on a coarse grid: the tests run unoptimised
+        // (the mesh pipeline itself is covered by MeshToolsTests / ExportTests and the CLI runs)
+        let coarse = MeshExtractionOptions(resolution: 64)
+        let clock = Date()
+        try result.writeUSDZ(to: dir.appendingPathComponent("fox.usdz"), options: coarse, lowPoly: .init(triangles: 2000, textureSize: 128))
+        print(String(format: "REALENGINE usdz %.1f s", Date().timeIntervalSince(clock)))
+        try result.writeGLB(to: dir.appendingPathComponent("fox.glb"), options: coarse)
         #expect(try PLYReader.read(dir.appendingPathComponent("fox.ply")).count == 262_144)
         let print3D = try result.writeSTL(to: dir.appendingPathComponent("fox.stl"))
         print("REALENGINE stl \(print3D)")

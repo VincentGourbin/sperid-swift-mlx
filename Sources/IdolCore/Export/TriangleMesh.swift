@@ -84,8 +84,9 @@ struct TriangleMesh {
                     iterations: iterations, lambda: lambda, mu: mu)
     }
 
+    /// `weights`: per-vertex step scale in [0, 1] (nil: 1 everywhere, the plain filter).
     static func taubin(_ positions: inout [SIMD3<Double>], edges: [(Int32, Int32)], iterations: Int,
-                       lambda: Double = 0.5, mu: Double = -0.53) {
+                       lambda: Double = 0.5, mu: Double = -0.53, weights: [Double]? = nil) {
         guard iterations > 0 else { return }
         var neighbours = [[Int32]](repeating: [], count: positions.count)
         for (a, b) in edges {
@@ -103,7 +104,7 @@ struct TriangleMesh {
                                 var mean = SIMD3<Double>.zero
                                 for j in neighbours[i] { mean += cur[Int(j)] }
                                 mean /= Double(neighbours[i].count)
-                                out[i] = cur[i] + factor * (mean - cur[i])
+                                out[i] = cur[i] + (weights.map { factor * $0[i] } ?? factor) * (mean - cur[i])
                             }
                         }
                     }
@@ -237,7 +238,21 @@ enum Decimation {
         }
     }
 
-    static func run(_ mesh: inout TriangleMesh, targetTriangles: Int) {
+    /// `.init()` is the print path's behaviour (one pass, no quality rule) — unchanged since 0.3.
+    struct Options {
+        /// Refuse a collapse that leaves a triangle of quality 4√3·area / Σ edge² below this (and worse than it was).
+        var minQuality = 0.0
+        /// When every candidate has been refused, re-cost all live edges and try again, this many times.
+        var passes = 1
+        /// Allow a valence-3 end (the link condition and the valences left behind are what keep the manifold):
+        /// surface nets leaves many valence-3 vertices that the strict rule can never remove.
+        var valence3 = false
+        /// Weight (× the mean triangle area) of a point quadric pulling every vertex towards where it started:
+        /// where the planes are degenerate (thin fans), the free optimum can shoot a spike out of the surface.
+        var anchor = 0.0
+    }
+
+    static func run(_ mesh: inout TriangleMesh, targetTriangles: Int, options: Options = .init()) {
         guard mesh.triangles.count > targetTriangles else { return }
         var pos = mesh.positions
         var tris = mesh.triangles
@@ -258,6 +273,15 @@ enum Decimation {
             let q = Quadric.plane(u, -simd_dot(u, pos[Int(t.x)]), weight: area / 2)
             for v in [t.x, t.y, t.z] { quadric[Int(v)] = quadric[Int(v)] + q }
         }
+        if options.anchor > 0 {
+            var area = 0.0
+            for t in tris { area += simd_length(normal(t, pos)) / 2 }
+            let w = options.anchor * area / Double(max(1, tris.count))
+            for (i, p) in pos.enumerated() {
+                quadric[i] = quadric[i] + Quadric(m: SIMD8(w, 0, 0, -w * p.x, w, 0, -w * p.y, w),
+                                                  r: SIMD2(-w * p.z, w * simd_length_squared(p)))
+            }
+        }
         func neighbours(_ v: Int32) -> [Int32] {
             var out: [Int32] = []
             for f in vtris[Int(v)] { for w in [tris[Int(f)].x, tris[Int(f)].y, tris[Int(f)].z] where w != v && !out.contains(w) { out.append(w) } }
@@ -273,18 +297,35 @@ enum Decimation {
             }
             return Candidate(cost: max(0, cost), a: a, b: b, va: version[Int(a)], vb: version[Int(b)], p: best)
         }
+        func quality(_ x: SIMD3<Double>, _ y: SIMD3<Double>, _ z: SIMD3<Double>) -> Double {
+            let e = simd_length_squared(y - x) + simd_length_squared(z - y) + simd_length_squared(x - z)
+            return e > 0 ? 2 * 3.0.squareRoot() * simd_length(simd_cross(y - x, z - x)) / e : 0
+        }
         var heap = MinHeap()
         heap.items.reserveCapacity(tris.count * 2)
-        for t in tris { for (a, b) in [(t.x, t.y), (t.y, t.z), (t.z, t.x)] where a < b { heap.push(candidate(a, b)) } }
         var count = tris.count
+        for pass in 0..<max(1, options.passes) {
+        if pass > 0 {
+            guard count > targetTriangles else { break }
+            heap.items.removeAll(keepingCapacity: true)
+        }
+        for (i, t) in tris.enumerated() where triAlive[i] {
+            for (a, b) in [(t.x, t.y), (t.y, t.z), (t.z, t.x)] where a < b { heap.push(candidate(a, b)) }
+        }
+        let before = count
         while count > targetTriangles, let c = heap.pop() {
             let (a, b) = (c.a, c.b)
             guard alive[Int(a)], alive[Int(b)], version[Int(a)] == c.va, version[Int(b)] == c.vb else { continue }
             // link condition: on a closed manifold, a and b share exactly the two vertices opposite their edge
             let na = neighbours(a), nb = neighbours(b)
-            guard na.contains(b), na.count > 3, nb.count > 3 else { continue }
             let common = na.filter { nb.contains($0) }
-            guard common.count == 2 else { continue }
+            if options.valence3 {
+                guard na.contains(b), na.count + nb.count >= 7, common.count == 2,
+                      common.allSatisfy({ neighbours($0).count > 3 }) else { continue }
+            } else {
+                guard na.contains(b), na.count > 3, nb.count > 3 else { continue }
+                guard common.count == 2 else { continue }
+            }
             // no flipped or squashed triangle around a or b
             var ok = true
             for v in [a, b] where ok {
@@ -297,6 +338,10 @@ enum Decimation {
                     let n1 = simd_cross(corner(t.y) - corner(t.x), corner(t.z) - corner(t.x))
                     let l0 = simd_length(n0), l1 = simd_length(n1)
                     if l1 < 1e-9 || simd_dot(n0, n1) < 0.3 * l0 * l1 { ok = false; break }
+                    if options.minQuality > 0 {
+                        let q1 = quality(corner(t.x), corner(t.y), corner(t.z))
+                        if q1 < options.minQuality && q1 < quality(pos[Int(t.x)], pos[Int(t.y)], pos[Int(t.z)]) { ok = false; break }
+                    }
                 }
             }
             guard ok else { continue }
@@ -319,6 +364,8 @@ enum Decimation {
             version[Int(a)] &+= 1
             // only a's quadric and position changed: re-cost its edges (the others are re-checked when popped)
             for n in neighbours(a) { heap.push(candidate(min(a, n), max(a, n))) }
+        }
+        if count == before { break }
         }
         // compact
         var remap = [Int32](repeating: -1, count: pos.count)

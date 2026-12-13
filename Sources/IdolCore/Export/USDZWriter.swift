@@ -7,7 +7,7 @@ import Foundation
 /// owns a `cell`×`cell` texel block (bilinear between its four vertex colours, texel centres on the corners,
 /// so no bleeding between quads). The stage is written as USDA (valid inside a .usdz) next to the PNG.
 public enum USDZWriter {
-    public static func write(_ mesh: SplatMesh, to url: URL, cell: Int = 4) throws {
+    public static func write(_ mesh: SplatMesh, to url: URL, cell: Int = 4, roughness: Float = 1) throws {
         let quads = mesh.quads.count
         let side = max(1, Int(Double(quads).squareRoot().rounded(.up)))
         let size = side * cell
@@ -38,7 +38,7 @@ public enum USDZWriter {
         let png = FileManager.default.temporaryDirectory.appendingPathComponent("idol-\(UUID()).png")
         defer { try? FileManager.default.removeItem(at: png) }
         try atlas.writePNG(to: png, opaque: true)
-        let usda = stage(mesh, st: st)
+        let usda = stage(mesh, st: st, roughness: roughness)
         try USDZip.write([("Object.usda", Data(usda.utf8)), ("texture.png", try Data(contentsOf: png))], to: url)
     }
 
@@ -47,7 +47,7 @@ public enum USDZWriter {
     }
 
     /// Points and normals shared (vertex interpolation); the atlas UVs are per face corner (faceVarying).
-    static func stage(_ mesh: SplatMesh, st: [SIMD2<Float>]) -> String {
+    static func stage(_ mesh: SplatMesh, st: [SIMD2<Float>], roughness: Float = 1) -> String {
         let counts = Array(repeating: "4", count: mesh.quads.count).joined(separator: ",")
         let indices = mesh.quads.map { "\($0.x),\($0.y),\($0.z),\($0.w)" }.joined(separator: ",")
         let points = mesh.positions, normals = mesh.normals
@@ -92,7 +92,7 @@ public enum USDZWriter {
                     uniform token info:id = "UsdPreviewSurface"
                     color3f inputs:diffuseColor.connect = </Object/Material/Texture.outputs:rgb>
                     float inputs:metallic = 0
-                    float inputs:roughness = 1
+                    float inputs:roughness = \(String(format: "%g", roughness))
                     token outputs:surface
                 }
 

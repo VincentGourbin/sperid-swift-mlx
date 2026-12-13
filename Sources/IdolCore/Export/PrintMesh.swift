@@ -32,6 +32,9 @@ public struct PrintOptions: Sendable {
     /// Gaussians below this opacity are ignored. 0: a solid needs every Gaussian — the top of the fox's head is
     /// made of Gaussians below 0.05 opacity, which only add up to an opaque surface along a ray.
     public var minimumOpacity: Float = 0
+    /// Thicken thin parts without closing the cracks between parts (fingers closer than `minThicknessMM` stay
+    /// apart). Off: cracks narrower than the minimum thickness close (0.3 behaviour).
+    public var keepGaps = false
 
     public init(heightMM: Float = 100, minThicknessMM: Float = 1.2, base: Base = .flat, maxTriangles: Int = 200_000) {
         self.heightMM = heightMM
@@ -109,7 +112,7 @@ public enum PrintPreparation {
             if attempt == 0 && (ratio > 1.25 || ratio < 0.8) { cellScale = 1 / ratio } else { break }
         }
         guard var (solid, grid, fragments, mmPerCell) = built else { return nil }
-        solid.enforceThickness(radius: rMM / mmPerCell)
+        solid.enforceThickness(radius: rMM / mmPerCell, keepGaps: opt.keepGaps)
         lap("thickness")
         switch opt.base {
         case .none: break

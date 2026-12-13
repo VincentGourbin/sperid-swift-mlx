@@ -52,18 +52,20 @@ public struct RGBAImage: Sendable {
     /// `has_real_alpha`: an alpha channel with at least one pixel under 255.
     public var hasRealAlpha: Bool { stride(from: 3, to: pixels.count, by: 4).contains { pixels[$0] < 255 } }
 
-    public func cgImage(premultipliedOnBlack: Bool = false) -> CGImage {
+    /// `linear`: tagged linear (an embedded linear-sRGB ICC profile, no sRGB chunk) — for data such as normal maps, which a reader
+    /// must not decode as sRGB colour.
+    public func cgImage(premultipliedOnBlack: Bool = false, linear: Bool = false) -> CGImage {
         let data = CFDataCreate(nil, pixels, pixels.count)!
         let info: CGImageAlphaInfo = premultipliedOnBlack ? .noneSkipLast : .last
         return CGImage(width: width, height: height, bitsPerComponent: 8, bitsPerPixel: 32, bytesPerRow: width * 4,
-                       space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGBitmapInfo(rawValue: info.rawValue),
+                       space: CGColorSpace(name: linear ? CGColorSpace.linearSRGB : CGColorSpace.sRGB)!, bitmapInfo: CGBitmapInfo(rawValue: info.rawValue),
                        provider: CGDataProvider(data: data)!, decode: nil, shouldInterpolate: true, intent: .defaultIntent)!
     }
 
-    public func writePNG(to url: URL, opaque: Bool = false) throws {
+    public func writePNG(to url: URL, opaque: Bool = false, linear: Bool = false) throws {
         guard let dest = CGImageDestinationCreateWithURL(url as CFURL, UTType.png.identifier as CFString, 1, nil)
         else { throw CocoaError(.fileWriteUnknown) }
-        CGImageDestinationAddImage(dest, cgImage(premultipliedOnBlack: opaque), nil)
+        CGImageDestinationAddImage(dest, cgImage(premultipliedOnBlack: opaque, linear: linear), nil)
         guard CGImageDestinationFinalize(dest) else { throw CocoaError(.fileWriteUnknown) }
     }
 

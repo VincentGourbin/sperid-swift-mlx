@@ -18,3 +18,19 @@ suite : performances (protocole), BiRefNet, sorties USD/maillage, packs, iPhone
 dernière mise à jour : 2026-11-15 (plan rév. 1)
 
 Rappel : une seule fiche `en cours` à la fois ; format d'une ligne : `fiche T-x.y · en cours|validée|bloquée · AAAA-MM-JJ`.
+fiche T-7.1 · validée · 2026-12-05
+fiche T-7.2 · validée · 2026-12-05
+fiche T-7.3 · validée · 2026-12-05
+fiche T-7.4 · validée · 2026-12-05
+fiche T-7.5 · validée · 2026-12-05
+fiche T-7.6 · validée · 2026-12-05
+fiche T-7.7 · validée · 2026-12-05
+fiche T-7.8 · validée · 2026-12-05
+fiche T-7.9 · validée · 2026-12-05
+fiche T-8.1 · validée · 2026-12-05
+fiche T-8.2 · validée · 2026-12-05
+fiche T-8.3 · validée · 2026-12-05
+fiche T-8.4 · validée · 2026-12-05
+fiche T-8.5 · validée · 2026-12-05
+fiche T-8.6 · validée · 2026-12-05
+fiche T-8.7 · validée · 2026-12-05

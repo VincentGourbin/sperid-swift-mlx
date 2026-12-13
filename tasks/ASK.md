@@ -37,3 +37,20 @@ Gabarit dans `AGENTS.md` §6. Une réponse est datée et recopiée sous la quest
 
 ### Réponse de Vincent — 2026-11-15
 - G-2 : **A** (« ça a l'air pas mal du tout ») ; cible de qualité = le Space `speridlabs/idol` (même code que la référence, vérifié). Question nouvelle : sorties USDZ et Blender → `docs/knowledge/decisions/output-formats.md`, Q-6.
+
+## ⛔ GATE G-7 — maillages utilisables (Jalon 7) — 2026-12-05
+- Fait (T-7.1 → T-7.8, tout en option, sorties par défaut identiques au bit près, SHA-256 vérifié) : `--audit`, `--lowpoly N` (décimation + atlas UV + couleur cuite depuis les gaussiennes + carte de normales, GLB/USDZ/OBJ), `--quads N` (tout-quads fermé pour l'animation), `--keep-gaps` (STL : épaissir sans souder les fentes), `--height-m` (taille réelle AR). 86 tests verts.
+- Chiffres : low poly 20k → p95 0,015-0,076 % de la diagonale, atlas sans recouvrement, USDZ 6,7-8,8 Mo ; quads 8000 → 84-85 % de valence 4, 0 intersection, p95 ≤ 0,13 % (robot : 77 %, 47 intersections) ; keep-gaps → slicer-judge inchangé sur 9 objets, témoin des deux barres à 0,8 mm séparé.
+- Planche à regarder : `.local-runs/mesh/g7/planche-G7.png` (dense / low20k / quads), fichiers USDZ et OBJ à côté.
+- Défaut constaté sur la planche Blender : taches sombres sur le low poly et les quads (tête du renard, sac). Diagnostic : elles disparaissent avec `--no-normal-map` et la texture couleur est propre (`.local-runs/mesh/g7/nm-compare.png`) → base tangente de la carte de normales : seul le GLB porte nos tangentes, Blender (OBJ) et sans doute les lecteurs USDZ recalculent les leurs depuis les UV (cartes en miroir, base non MikkTSpace). À corriger (tangentes MikkTSpace et cartes non miroir) avant tout passage par défaut ; d'ici là `--no-normal-map` donne un rendu propre.
+- Options : A) garder tout en option (rien ne change pour l'utilisateur) ; B) corriger la base tangente, puis `--lowpoly 20000` devient le défaut des USDZ (fichiers plus légers) ; C) refuser une partie (dire laquelle).
+
+### Réponse de Vincent — 2026-12-05
+- G-7 : **B** → T-7.9.
+
+## ⛔ GATE G-8 — relecture critique de l'export (Jalon 8) — 2026-12-05
+- Constat : le dos d'un objet généré en vue unique est une brume de gaussiennes faibles (opacité 0,02-0,08 contre 0,8 en face) autour d'un cœur sombre ; notre export la lisait comme une surface → dos sombre, taché, granuleux. Le splat lui-même était propre.
+- Fait (par défaut) : couleurs vues de l'extérieur (cuisson et sommets), lissage pondéré par la confiance (face inchangée : p95 0,000 % de la diagonale), `--roughness`, `--haze-smoothing` ; STL inchangé au bit près ; 89 tests verts.
+- À regarder : `.local-runs/fluxforge-owl/avant-apres-J8.png` (splat / avant / après) et `owl-v2.usdz` ; galerie `.local-runs/mesh/g8/galerie.png`.
+- Options : A) garder ; B) aller plus loin sur le dos — générer une vue arrière (Fluxforge) et la reprojeter là où la confiance est faible (`plan/17-export-critique.md` §17.3) ; C) revenir en arrière sur une partie (dire laquelle).
+- Suite (2026-12-05, réponse « go » à la piste B) : **T-8.7 faite** — `idol export --back-view dos.png`. Dos de la chouette généré en image-to-image (Fluxforge Klein 9B), reprojeté : `.local-runs/fluxforge-owl/vue-dos-avant-apres.png` (image du dos / avant / après / face inchangée), `owl-dos.usdz`. G-8 reste ouverte : garder les défauts du Jalon 8 ? suite = flancs (±90°) ou forme depuis la silhouette du dos ?

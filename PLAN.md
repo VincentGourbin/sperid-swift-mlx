@@ -40,5 +40,7 @@ Les fiches (`tasks/T-x.y.md`) citent ces fichiers par nom.
 | `plan/13-risques.md` | 13. Risques | 249 |
 | `plan/14-decisions.md` | 14. Décisions actées et questions ouvertes | 232 |
 | `plan/15-famille-sperid.md` | 15. Les autres modèles Speri Labs (préparation, pas de code avant G-6) | 162 |
+| `plan/16-maillages.md` | 16. Jalon 7 — Maillages utilisables : temps réel/AR, animation, impression | 900 |
+| `plan/17-export-critique.md` | 17. Jalon 8 — Relecture critique de l'export : le dos inventé (couleurs, lissage selon la confiance) | 54 |
 
 Pour lire le plan d'un bloc (humain seulement) : `Scripts/plan-concat.sh | less`.

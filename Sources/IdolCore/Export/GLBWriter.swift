@@ -7,7 +7,7 @@ public enum GLBWriter {
     /// sRGB → linear (glTF vertex colours are linear).
     static func linear(_ c: Float) -> Float { c <= 0.04045 ? c / 12.92 : pow((c + 0.055) / 1.055, 2.4) }
 
-    public static func data(_ mesh: SplatMesh) -> Data {
+    public static func data(_ mesh: SplatMesh, roughness: Float = 1) -> Data {
         var bin = Data()
         func append<T>(_ values: [T]) { values.withUnsafeBufferPointer { bin.append(UnsafeBufferPointer(start: UnsafeRawPointer($0.baseAddress!).assumingMemoryBound(to: UInt8.self), count: $0.count * MemoryLayout<T>.stride)) } }
         let n = mesh.positions.count
@@ -27,7 +27,7 @@ public enum GLBWriter {
                 "attributes": ["POSITION": 0, "NORMAL": 1, "COLOR_0": 2], "indices": 3, "material": 0, "mode": 4,
             ]]]],
             "materials": [["name": "vertex colours", "doubleSided": true,
-                           "pbrMetallicRoughness": ["baseColorFactor": [1, 1, 1, 1], "metallicFactor": 0, "roughnessFactor": 1]]],
+                           "pbrMetallicRoughness": ["baseColorFactor": [1, 1, 1, 1], "metallicFactor": 0, "roughnessFactor": roughness]]],
             "buffers": [["byteLength": bin.count]],
             "bufferViews": [
                 ["buffer": 0, "byteOffset": offsets[0], "byteLength": positions.count * 4, "target": 34962],
@@ -53,5 +53,7 @@ public enum GLBWriter {
         return out
     }
 
-    public static func write(_ mesh: SplatMesh, to url: URL) throws { try data(mesh).write(to: url, options: .atomic) }
+    public static func write(_ mesh: SplatMesh, to url: URL, roughness: Float = 1) throws {
+        try data(mesh, roughness: roughness).write(to: url, options: .atomic)
+    }
 }

@@ -25,8 +25,12 @@ public struct IdolResult: Sendable {
 
     /// A coloured mesh of the object (density grid + surface nets, y-up, about 1 m).
     public func mesh(options: MeshExtractionOptions = .init()) -> SplatMesh { MeshExtraction.extract(cloud, options: options) }
-    /// Textured mesh for AR Quick Look, RealityKit, Reality Composer (passes `usdchecker --arkit`).
-    public func writeUSDZ(to url: URL, options: MeshExtractionOptions = .init()) throws { try USDZWriter.write(mesh(options: options), to: url) }
+    /// Textured mesh for AR Quick Look, RealityKit, Reality Composer (passes `usdchecker --arkit`): ~20k triangles
+    /// with baked colour and normal maps (`ARMeshOptions`); `lowPoly: nil` writes the dense mesh (before G-7).
+    public func writeUSDZ(to url: URL, options: MeshExtractionOptions = .init(), lowPoly: ARMeshOptions? = .init()) throws {
+        if let lowPoly { try ARMesh.writeUSDZ(cloud, to: url, extraction: options, options: lowPoly) }
+        else { try USDZWriter.write(mesh(options: options), to: url) }
+    }
     /// Mesh with vertex colours for Blender, three.js, Unity.
     public func writeGLB(to url: URL, options: MeshExtractionOptions = .init()) throws { try GLBWriter.write(mesh(options: options), to: url) }
 

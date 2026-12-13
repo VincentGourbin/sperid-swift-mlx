@@ -112,6 +112,20 @@ struct PrintMeshTests {
         #expect(!OpacityField.solid(kappa: legs.kappa, grid: legs.grid)[16, 16, 10])
     }
 
+    /// Two thin bars 2 cells apart (0.8 mm at 0.4 mm cells), minimum thickness 2r = 3 cells: the default closes the
+    /// gap (one piece); `keepGaps` thickens both bars and keeps them apart.
+    @Test func keepGapsThickensWithoutJoining() {
+        let bars = solid(40) { p in p.z > 4 && p.z < 30 && abs(p.y - 20) <= 3 && (p.x == 17 || p.x == 20) }
+        var joined = bars, apart = bars
+        joined.enforceThickness(radius: 1.5)
+        apart.enforceThickness(radius: 1.5, keepGaps: true)
+        var j = joined, a = apart
+        #expect(j.keepLargestComponent(minFraction: 2) == 0)          // one piece
+        #expect(a.keepLargestComponent(minFraction: 2) == 2)          // two pieces (minFraction 2 drops every piece of several)
+        #expect(!apart[18, 20, 15] && !apart[19, 20, 15])
+        #expect(apart[16, 20, 15] && apart[21, 20, 15])  // grown outwards
+    }
+
     @Test func thinPartsGetTheMinimumThickness() {
         var plate = solid(32) { p in p.z == 16 && p.x > 6 && p.x < 26 && p.y > 6 && p.y < 26 }   // one cell thick
         plate.enforceThickness(radius: 1.5)

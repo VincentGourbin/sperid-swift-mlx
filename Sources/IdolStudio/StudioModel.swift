@@ -113,8 +113,13 @@ final class StudioModel {
                     return
                 }
                 let mesh = MeshExtraction.extract(snapshot)
-                if url.pathExtension.lowercased() == "glb" { try GLBWriter.write(mesh, to: url) } else { try USDZWriter.write(mesh, to: url) }
-                Task { @MainActor in self.status = "Exported \(url.lastPathComponent) (\(mesh.triangleCount) triangles)" }
+                var triangles = mesh.triangleCount
+                if url.pathExtension.lowercased() == "glb" { try GLBWriter.write(mesh, to: url) } else {
+                    let low = ARMesh.make(snapshot, dense: PolyMesh(mesh))       // light, textured (G-7)
+                    try TexturedUSDZWriter.write(low, to: url)
+                    triangles = low.triangleCount
+                }
+                Task { @MainActor [triangles] in self.status = "Exported \(url.lastPathComponent) (\(triangles) triangles)" }
             } catch {
                 Task { @MainActor in self.status = "Export failed: \(error.localizedDescription)" }
             }

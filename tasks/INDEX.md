@@ -39,3 +39,20 @@
 | T-6.4 | `IdolReferenceProfile` (`<bits>bit-fast\|lean`, `turbo/<bits>bit-*`), `idol references`, `--reference` | `plan/09-jalon6.md` | T-6.3 | à faire |
 | T-6.5 | Packs pré-quantifiés (`int8-mixed`…) + SHA-256 + `Scripts/publish-packs.sh` (n'uploade rien) ⛔ G-6 | `plan/09-jalon6.md` | T-6.4 | à faire |
 | T-6.6 | Build iOS, mesure iPhone 15 Pro Max (`8bit-lean` turbo), porte GPU / annulation / checkpoint au pas (IT-12) | `plan/09-jalon6.md` | T-6.5 | à faire |
+| T-7.1 | BVH (rayon, point le plus proche) + métriques (écart au dense, audit) + `idol mesh-audit` | `plan/16-maillages.md` | T-5.3 | validée |
+| T-7.2 | `PolyMesh` (positions soudées, UV par coin) + bas-poly `--lowpoly N` | `plan/16-maillages.md` | T-7.1 | validée |
+| T-7.3 | Dépliage UV (cartes, LSCM, empaquetage) + mesures | `plan/16-maillages.md` | T-7.2 | validée |
+| T-7.4 | Cuisson couleur depuis les Gaussiennes + carte de normales depuis le dense | `plan/16-maillages.md` | T-7.3 | validée |
+| T-7.5 | Écrivains GLB/USDZ/OBJ texturés ; défaut au bit près | `plan/16-maillages.md` | T-7.4 | validée |
+| T-7.6 | Quads pour l'animation (surface nets grossier projeté, sinon champ 4-RoSy) | `plan/16-maillages.md` | T-7.5 | validée |
+| T-7.7 | STL : épaissir sans refermer les fentes (option) | `plan/16-maillages.md` | T-7.1 | validée |
+| T-7.8 | Options : échelle réelle, LOD, OBJ couleur ⛔ G-7 | `plan/16-maillages.md` | T-7.6, T-7.7 | validée |
+| T-7.9 | G-7 option B : normales en PNG linéaire, USDZ léger par défaut | `plan/16-maillages.md` | G-7 | validée |
+| T-8.1 | Couleur vue de l'extérieur (cuisson) | `plan/17-export-critique.md` | T-7.9 | validée |
+| T-8.2 | Lissage selon la confiance (brume) | `plan/17-export-critique.md` | T-8.1 | validée |
+| T-8.3 | Couleur débruitée dans la brume (rayons décalés) | `plan/17-export-critique.md` | T-8.1 | non adoptée |
+| T-8.4 | Couleurs par sommet vues de l'extérieur | `plan/17-export-critique.md` | T-8.1 | validée |
+| T-8.5 | Rugosité du matériau (`--roughness`) | `plan/17-export-critique.md` | — | validée |
+| T-8.7 | Vue de dos reprojetée (`--back-view`) | `plan/17-export-critique.md` | T-8.1 | validée |
+| T-8.8 | Vue de dos : API, Studio, forme depuis la silhouette | `plan/17-export-critique.md` | T-8.7 | en cours |
+| T-8.6 | Galerie, défauts, tests ⛔ G-8 | `plan/17-export-critique.md` | T-8.1…T-8.5 | validée |

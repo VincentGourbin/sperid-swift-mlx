@@ -107,8 +107,9 @@ struct VoxelSolid {
 
     /// Closes cracks narrower than `2r`, then grows every part thinner than `2r` (what an opening by a ball of
     /// radius `r` removes) by `r`: a wire or a sheet ends up at least `2r` thick, thick parts keep their shape.
-    mutating func enforceThickness(radius r: Float) {
+    mutating func enforceThickness(radius r: Float, keepGaps: Bool = false) {
         guard r >= 0.5 else { return }
+        if keepGaps { thickenKeepingGaps(radius: r); return }
         var closed = dilated(r).eroded(r)
         for i in 0..<count where v[i] != 0 { closed.v[i] = 1 }
         let opened = closed.eroded(r).dilated(r)
@@ -116,6 +117,28 @@ struct VoxelSolid {
         for i in 0..<count { thin.v[i] = closed.v[i] != 0 && opened.v[i] == 0 ? 1 : 0 }
         let grown = thin.dilated(r)
         for i in 0..<count { v[i] = closed.v[i] != 0 || grown.v[i] != 0 ? 1 : 0 }
+    }
+
+    /// Grows every part thinner than `2r` by `r`, but never into a crack between two parts (the cells a closing by
+    /// `r` would fill): fingers, ears or bars closer than `2r` thicken and stay apart.
+    mutating func thickenKeepingGaps(radius r: Float) {
+        let closed = dilated(r).eroded(r), opened = eroded(r).dilated(r)
+        var thin = self
+        for i in 0..<count { thin.v[i] = v[i] != 0 && opened.v[i] == 0 ? 1 : 0 }
+        let grown = thin.dilated(r)
+        // the cracks, widened by r so growth cannot go round their ends either
+        var cracks = self
+        for i in 0..<count { cracks.v[i] = v[i] == 0 && closed.v[i] != 0 ? 1 : 0 }
+        let keepOut = cracks.dilated(r)
+        // added matter only where it touches the part it grew from (the keep-out zone can leave diagonal crumbs)
+        var reached = v
+        var stack = (0..<count).filter { v[$0] != 0 }
+        while let i = stack.popLast() {
+            forEachNeighbour6(i) { j in
+                if reached[j] == 0 && v[j] == 0 && grown.v[j] != 0 && keepOut.v[j] == 0 { reached[j] = 1; stack.append(j) }
+            }
+        }
+        v = reached
     }
 
     private func transform(_ d: inout [Float], axis: Int) {

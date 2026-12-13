@@ -65,8 +65,12 @@ struct GenerateCommand: ParsableCommand {
             let mesh = MeshExtraction.extract(output.cloud)
             let folder = URL(fileURLWithPath: out)
             if glb { try GLBWriter.write(mesh, to: folder.appendingPathComponent("\(name).glb")) }
-            if usdz { try USDZWriter.write(mesh, to: folder.appendingPathComponent("\(name).usdz")) }
-            print("mesh: \(mesh.triangleCount) triangles → \([glb ? "glb" : nil, usdz ? "usdz" : nil].compactMap { $0 }.joined(separator: ", "))")
+            if glb { print("mesh: \(mesh.triangleCount) triangles → glb") }
+            if usdz {
+                let low = ARMesh.make(output.cloud, dense: PolyMesh(mesh))
+                try TexturedUSDZWriter.write(low, to: folder.appendingPathComponent("\(name).usdz"))
+                print("mesh: \(low.triangleCount) triangles, textured → usdz")
+            }
         }
         if stl {
             try PrintArguments.defaults.write(output.cloud, to: URL(fileURLWithPath: out).appendingPathComponent("\(name).stl"))

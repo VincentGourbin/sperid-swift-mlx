@@ -129,3 +129,83 @@ Une entrée par fiche, en fin de fichier (gabarit dans `AGENTS.md` §6).
 - Validation : `Scripts/check-tests.sh ExportTests` → `TESTS OK (3 tests, 0 skippés)` ; `usdchecker --arkit babyfoot.usdz` → `Success!` ; GLB relu en Python (en-têtes, longueurs, indices) ; rendu RealityKit du USDZ.
 - Limites connues : maillage bosselé (grille 192), pas de décimation ; couleurs = cuisson des couleurs moyennes (pas de reflets).
 - Pas d'agent : 0 · appels d'outils : ~12
+
+## T-7.1 — BVH, métriques, audit — 2026-12-05 — validée
+- Fait : MeshBVH (rayon, point le plus proche, chevauchement), PolyMesh, MeshAudit (dégénérés, aiguilles, auto-intersections, bords, non-manifold, coquilles, valence 4, retournés, écart au dense), idol export --audit, MeshToolsTests
+- Validation : `Scripts/check-build.sh` → `BUILD OK` ; `Scripts/check-tests.sh MeshToolsTests` → `TESTS OK (4 tests, 0 skippés)` ; renard : STL 200 k, 0 auto-intersection, 69 aiguilles (0,03 %) ; sac à dos 429 (0,21 %)
+- Limites connues : audit de la surface sans référence (le dense est la référence)
+
+## T-7.2 — PolyMesh + bas-poly — 2026-12-05 — validée
+- Fait : LowPoly.decimate (quadrique : options opt-in qualité 0,2, 8 passes, valence 3 permise, ancrage 1e-3 ; chemin STL inchangé), idol export --lowpoly N, test sphère-cube
+- Validation : `Scripts/check-tests.sh MeshToolsTests` → `TESTS OK (5 tests, 0 skippés)` ; 20 k : p95 0,015/0,017/0,032/0,076 %, max 0,06-0,35 % (renard, avocat, sac, robot) ; exports par défaut identiques (SHA-256)
+- Limites connues : robot : 8 retournés, 1 auto-intersection (parties fines) ; sphère latitude-longitude (pôles en éventail) mal décimée — cas absent des surfaces nets
+
+## T-7.3 — Dépliage UV — 2026-12-05 — validée
+- Fait : UVAtlas (cartes par cône de normales 60°, bords lissés, coupe des cartes repliées (test exact de recouvrement 2D) ou concaves (remplissage < 0,55), fusion des petites cartes, projection sur le plan moyen) + UVPacking (skyline sur profils réels, 4 rotations, marge 2 texels, échelle par bissection)
+- Validation : `Scripts/check-tests.sh MeshToolsTests` → `TESTS OK (6 tests, 0 skippés)` ; 20 k, 2048 : renard 95 cartes 54,3 % 7,5 % 0 recouvrement ; avocat 52 / 61,7 % / 7,0 % / 0 ; sac 173 / 55,5 % / 6,8 % / 0 ; robot 367 / 56,8 % / 14,2 % / 0
+- Limites connues : utilisation 54-62 % (porte 60 % atteinte sur l'avocat seul) : remplir les creux des grandes cartes reste à faire
+
+## T-7.4 — Cuisson couleur + normales — 2026-12-05 — validée
+- Fait : SplatRayColor (Gaussiennes en grille, composition avant-arrière par rayon, q* de Mahalanobis), TextureBake (texel → point/normale bas-poly, rayon depuis l'extérieur, impact dense refusé s'il fait face ailleurs, normale en espace tangent OpenGL, dilatation 16 anneaux), PolyMesh.computeTangents ; atlas rendu déterministe (dictionnaires triés)
+- Validation : `Scripts/check-tests.sh MeshToolsTests` → `TESTS OK (7 tests, 0 skippés)` (aller-retour de la carte de normales sur une sphère bosselée : écart moyen < 5° et < moitié du bas-poly seul) ; renard 2048 : cuisson 11 s, deux passes identiques (SHA)
+- Limites connues : cuisson 11 s à 2048 (rayons) ; relief de la carte limité par la grille 192 du dense
+
+## T-7.5 — Écrivains texturés — 2026-12-05 — validée
+- Fait : TexturedGLBWriter (TANGENT, TEXCOORD_0, couleur + normal map PNG embarqués), TexturedUSDZWriter (points soudés, faces 3/4, st indexé faceVarying, couleur sRGB + normale raw scale/bias), OBJWriter (quads gardés, MTL map_Kd/map_Bump, couleurs par sommet sans texture), idol export --lowpoly N --texture-size --obj --no-normal-map
+- Validation : `Scripts/check-tests.sh MeshToolsTests` → `TESTS OK (8 tests, 0 skippés)` ; `ExportTests` → `TESTS OK (3 tests, 0 skippés)` ; `usdchecker --arkit` → Success ; exports par défaut identiques (SHA-256) ; USDZ 20 k : renard 6,7 Mo (10,4), avocat 7,3 (16,0), sac 8,8 (26,9) ; rendu RealityKit : yeux, truffe, plastron nets (le dense les floute)
+- Limites connues : PNG lourds (couleur 3 Mo, normales 2,3 Mo) : JPEG pour la couleur à évaluer
+
+## T-7.6 — Quads pour l'animation — 2026-12-05 — validée
+- Fait : QuadRemesh : décimation à quads/2 triangles → champ 4-RoSy (axe vertical projeté, 200 itérations) → appariement des triangles (convexe, pli ≤ 45°, coût équerre + alignement), glouton + chemins augmentants → subdivision tout-quad → projection sur le dense (orientée) + relaxation tangentielle, mouvements qui créent des intersections annulés ; idol export --quads N ; candidat surface nets grossier écarté (valence 4 : 49-60 %) ; plantage corrigé (tranche vide de la cuisson)
+- Validation : `Scripts/check-tests.sh MeshToolsTests` → `TESTS OK (9 tests, 0 skippés)` ; 8000 : renard 8204 quads, valence 4 85,3 %, 0 intersection, p95 0,057 % ; sac 83,9 % / 0 / 0,129 % ; avocat 84,6 % / 0 / 0,066 % ; rendu Blender fil de fer propre
+- Limites connues : robot (dur, parties fines) : valence 77,5 %, 47 intersections ; boucles d'arêtes régulières mais pas guidées par les membres (pas de courbure ni de symétrie)
+
+## T-7.7 — STL : fentes gardées — 2026-12-05 — validée
+- Fait : VoxelSolid.thickenKeepingGaps (parties fines épaissies de r, jamais dans les fentes qu'une fermeture remplirait, élargies de r ; matière ajoutée reliée à la pièce d'origine), PrintOptions.keepGaps, idol export/generate --keep-gaps ; témoin des deux barres à 0,8 mm
+- Validation : `Scripts/check-tests.sh PrintMeshTests` → `TESTS OK (9 tests, 0 skippés)` ; slicer-judge sur 9 objets : défaut 1 PASS 8 WARN 0 FAIL → keep-gaps identique fichier par fichier ; exports par défaut identiques (SHA-256)
+- Limites connues : pas d'objet à doigts dans le jeu témoin : gain montré sur le seul témoin synthétique ; défaut inchangé (décision G-7)
+
+## T-7.8 — Options d'usage (échelle réelle AR) — 2026-12-05 — validée
+- Fait : idol export --height-m h : hauteur réelle en mètres, posé sur y = 0, empreinte centrée (dense et low poly/quads, appliqué après la cuisson) ; docs/CLI.md documente --lowpoly, --quads, --keep-gaps, --height-m, --audit ; LOD = plusieurs --lowpoly N (pas d'option dédiée) ; OBJ couleur par sommet déjà écrit par le chemin dense
+- Validation : renard --height-m 0.3 : y ∈ [0 ; 0,300], dense et quads, `usdchecker --arkit` Success ; `Scripts/check-tests.sh` → `TESTS OK (86 tests, 0 skippés)` ; exports par défaut identiques (SHA-256)
+- Limites connues : pas d'OBJ couleur depuis le solide STL (impression couleur) ; pas de LOD empilés dans un même fichier
+
+## T-7.9 — G-7 option B : normales en PNG linéaire, USDZ léger par défaut — 2026-12-05 — validée
+- Fait : carte de normales écrite en PNG linéaire (writePNG/pngData linear:, profil ICC linéaire, sans morceau sRGB) — cause des taches de la planche : lue en sRGB par Blender, base tangente juste (0,1° médian vs MikkTSpace) ; ARMesh/ARMeshOptions (IdolCore) ; USDZ par défaut = ~20k triangles, couleur + normales 2048² dans idol export (--lowpoly nil → USDZ léger, GLB/OBJ denses ; --lowpoly 0 → dense d'avant), idol generate, IdolResult.writeUSDZ(lowPoly:), Studio ; piège normal-map-png-srgb ; CLI.md, API.md
+- Validation : `Scripts/check-tests.sh` → `TESTS OK (88 tests, 0 skippés)` ; GLB et STL par défaut identiques à la référence (SHA-256), `--lowpoly 0` USDZ identique ; USDZ 6,7 / 7,3 / 8,8 Mo au lieu de ~10 ; `usdchecker --arkit` Success ; rendu RealityKit et Blender sans taches
+- Limites connues : export USDZ plus long (+10 à 20 s en Release ; 101 s dans le test Debug, ramené à 2000 triangles / 128²) ; robot : quads toujours sous la cible
+
+## T-8.1 — Couleur vue de l'extérieur (cuisson) — 2026-12-05 — validée
+- Fait : SplatRayColor.sample (opacité de pointe) et seen (colonne depuis la surface suivante le long de la normale, ou de loin, jusqu'à 10 % de la diagonale sous la surface) ; rayons coupés à la boîte des gaussiennes, arrêtés une fois opaques ; TextureBake.Options.viewFromOutside (défaut)
+- Validation : chouette : tache sombre du dos supprimée (luminance du dos 0,34 → teinte des flancs au rendu) ; cuisson 16-21 s ; test hazeIsSeenFromOutside
+- Limites connues : le dos reste ce que le modèle a inventé (pas de vue arrière)
+
+## T-8.2 — Lissage selon la confiance (brume) — 2026-12-05 — validée
+- Fait : MeshExtractionOptions.confidenceSmoothing = 200 : passes de Taubin pondérées par l'opacité de pointe locale (1 sous 0,2, 0 au-dessus de 0,6) et par les pics ; idol export --haze-smoothing
+- Validation : déplacement face p95 0,000 % de la diagonale, dos p95 0,125 % ; galerie renard/sac/avocat sans régression ; STL identique au bit près
+- Limites connues : petites rainures au bord des ailes de la chouette (vraies rainures exagérées ; ni pli ni auto-intersection)
+
+## T-8.3 — Couleur débruitée dans la brume — 2026-12-05 — validée
+- Fait : rayons décalés dans le plan tangent quand seule la brume est traversée
+- Validation : gros plan du dos avant/après : aucune différence visible ; cuisson 75 s au lieu de 21 s
+- Limites connues : non adoptée, code retiré (mesure consignée dans SplatRayColor.seen)
+
+## T-8.4 — Couleurs par sommet vues de l'extérieur — 2026-12-05 — validée
+- Fait : MeshExtractionOptions.colorFromOutside (défaut) : SplatRayColor.seen le long de la normale de chaque sommet, BVH du maillage dense pour l'occultation
+- Validation : GLB / OBJ / --lowpoly 0 de la chouette : dos de la teinte des flancs ; extraction +2-4 s en Release
+- Limites connues : test moteur réel ramené à une grille 64 (Debug lent)
+
+## T-8.5 — Rugosité du matériau — 2026-12-05 — validée
+- Fait : --roughness r (défaut 1) dans GLB/USDZ denses et texturés
+- Validation : usdchecker --arkit Success ; défaut identique ("1")
+- Limites connues : pas d'inférence de la brillance depuis l'image
+
+## T-8.6 — Galerie, défauts, tests ⛔ G-8 — 2026-12-05 — validée
+- Fait : rendus RealityKit avant/après (chouette, renard, sac, avocat) ; plan 17 ; piège haze-back-of-single-view-splat
+- Validation : `Scripts/check-tests.sh` → `TESTS OK (89 tests, 0 skippés)` ; STL par défaut identiques (SHA-256)
+- Limites connues : GATE G-8 posée
+
+## T-8.7 — Vue de dos reprojetée — 2026-12-05 — validée
+- Fait : ViewProjection (ExtraView, recalage sur la silhouette, gain de teinte, écrêtage des reflets, mélange selon la brume) ; refineCamera sur l'image d'entrée ; TextureBake.Options.views (normales aplanies dans la brume) ; idol export --back-view/--camera/--input-image
+- Validation : chouette : recouvrement 0,92, caméra 78°→85° de lacet, ailes et queue visibles au dos, face inchangée, usdchecker --arkit Success ; sans --back-view sorties identiques au bit près ; test backViewIsRegisteredAndPaintedWhereTheSplatIsHaze ; `TESTS OK (90 tests, 0 skippés)`
+- Limites connues : couleur seulement (la forme du dos reste devinée) ; image du dos à fournir (non générée par la CLI) ; pas encore dans l'API IdolResult ni idol-studio

@@ -4,7 +4,7 @@ Two libraries: **`IdolCore`** (the pipeline, the engine, the exports — macOS 1
 (RealityKit 27: the splat as an entity, a SwiftUI view, an offscreen renderer).
 
 ```swift
-.package(url: "https://github.com/VincentGourbin/sperid-swift-mlx", from: "0.3.4")
+.package(url: "https://github.com/VincentGourbin/sperid-swift-mlx", from: "0.4.0")
 ```
 
 ## The shortest path
@@ -67,7 +67,8 @@ torch's: the same seed gives a different (equally valid) object than the Python 
 | `seed`, `settings`, `timings` | what ran, seconds per stage |
 | `plyData()`, `writePLY(to:)` | standard 3DGS binary PLY (y-down, the COLMAP convention every 3DGS viewer reads) |
 | `mesh(options:) -> SplatMesh` | coloured mesh, y-up, ≈ 1 m: the surface a render shows (`MeshExtractionOptions.resolution`, `smoothingIterations`) |
-| `writeUSDZ(to:options:)` | textured mesh, `UsdPreviewSurface`, passes `usdchecker --arkit` |
+| `writeUSDZ(to:options:lowPoly:)` | light textured mesh (`ARMeshOptions`: ~20k triangles, colour + normal maps; `lowPoly: nil` = dense), `UsdPreviewSurface`, passes `usdchecker --arkit` |
+| `ViewProjection.prepare(_:dense:cloud:)` / `apply(_:to:cloud:)`, `TextureBake.Options.views` | extra pictures (`ExtraView`, e.g. `.back(of:image:)`) registered on the dense mesh and blended where the splat is only haze; `ViewProjection.refineCamera` fits the input camera on the input picture |
 | `writeGLB(to:options:)` | mesh with vertex colours (`COLOR_0`) |
 | `printMesh(options:) -> PrintMesh?` | closed, solid, single-piece mesh in millimetres for a 3D printer, with its `PrintReport` |
 | `writeSTL(to:options:) -> PrintReport` | binary STL (mm, z up, standing on z = 0); throws when no matter is left |
