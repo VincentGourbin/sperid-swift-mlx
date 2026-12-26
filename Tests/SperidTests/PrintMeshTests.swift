@@ -133,6 +133,33 @@ struct PrintMeshTests {
         #expect(column >= 3, "plate is \(column) cells thick")
     }
 
+    /// A tilted cube (no edge along the grid) after the voxel smoothing: closer to the exact cube on its faces and
+    /// on its edges, same volume; a sphere barely moves.
+    @Test func edgeAwareSmoothingKeepsEdges() {
+        let q = simd_quatd(angle: 0.5, axis: simd_normalize(SIMD3(1, 2, 0.5))), half = 20.0, o = SIMD3<Double>(repeating: 40)
+        func depth(_ p: SIMD3<Double>) -> Double { let l = abs(q.inverse.act(p - o)); return half - max(l.x, l.y, l.z) }      // > 0 inside
+        func nearEdge(_ p: SIMD3<Double>) -> Bool { let l = abs(q.inverse.act(p - o)); return [l.x, l.y, l.z].filter { $0 > half - 2 }.count >= 2 }
+        var cube = mesh(solid(80) { depth($0) >= 0 })
+        cube.taubin(iterations: 60)
+        func error(_ m: TriangleMesh, edges: Bool) -> Double {
+            let e = m.positions.filter { nearEdge($0) == edges }.map { depth($0) * depth($0) }
+            return (e.reduce(0, +) / Double(e.count)).squareRoot()
+        }
+        let edges = error(cube, edges: true), sides = error(cube, edges: false), volume = cube.check().volume
+        EdgeAwareSmoothing.run(&cube.positions, faces: cube.triangles.map { SIMD4($0, -1) })
+        let k = cube.check()
+        #expect(error(cube, edges: true) < 0.9 * edges)
+        #expect(error(cube, edges: false) < 0.9 * sides)
+        #expect(abs(k.volume - volume) / volume < 0.01)
+        #expect(MeshRepair.defects(cube.positions.map { SIMD3<Float>($0) }, cube.triangles).vertices.isEmpty)
+
+        var ball = mesh(solid(80) { simd_length($0 - o) <= 25 })
+        ball.taubin(iterations: 60)
+        let round = ball.positions
+        EdgeAwareSmoothing.run(&ball.positions, faces: ball.triangles.map { SIMD4($0, -1) })
+        #expect(zip(round, ball.positions).map { simd_distance($0, $1) }.max()! < 0.3)
+    }
+
     @Test func stlHasTheBinaryLayout() throws {
         let m = mesh(solid(24) { simd_length($0 - SIMD3(repeating: 12)) <= 8 })
         let pm = PrintMesh(positions: m.positions.map { SIMD3<Float>($0) },

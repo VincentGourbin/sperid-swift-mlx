@@ -20,7 +20,8 @@ public enum SplatEntity {
 
     public static func make(_ cloud: GaussianCloud) throws -> Entity {
         let n = cloud.count
-        let buffer = try LowLevelBuffer(descriptor: .init(capacity: n * stride))
+        // RealityKit refuses a capacity that is not a multiple of 16 bytes: an odd count (any fused or foreign .ply)
+        let buffer = try LowLevelBuffer(descriptor: .init(capacity: (n * stride + 15) / 16 * 16))
         buffer.replaceUnsafeMutableBytes { raw in
             let f = raw.bindMemory(to: Float.self)
             for i in 0..<n {

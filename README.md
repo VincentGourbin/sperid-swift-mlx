@@ -72,6 +72,7 @@ Scripts/check-build.sh                       # Release build (xcodebuild: MLX ne
 B=.xcodebuild/Build/Products/Release
 $B/idol download                             # weights; gated encoders need `hf auth login`
 $B/idol generate --turbo --image photo.jpg --mode real --out outputs --usdz --glb
+$B/idol generate --turbo --image front.png --back back.png --out outputs --stl   # two pictures: real volume at the back
 $B/idol export --ply outputs/photo.ply --usdz photo.usdz      # mesh from any 3DGS .ply
 Scripts/check-build.sh idol-studio && $B/idol-studio          # the app
 ```

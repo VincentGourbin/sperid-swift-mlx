@@ -3,6 +3,16 @@
 ## Unreleased
 
 - **`SplatView` opens on the right side, framed, in the right colours** (reported by Fluxforge Studio). New optional `camera:` (`IdolResult.camera`, or a saved `_camera.json`): the first view faces the side of the input image; without it, a three-quarter front view instead of the profile. The object spans 85 % of the frame in the tighter direction, whatever the view's aspect. RealityView's default tone mapping darkened the splat: now flat, the colours match `SplatRenderer`'s picture. Scroll and pinch zoom, drag turns the object around its own centre (macOS, iOS). `SplatView(cloud:id:)` still compiles; visionOS is unchanged.
+- **Back view in the API and Idol Studio.** `IdolResult.writeUSDZ` / `writeGLB(…backView:)` take a picture of the back and use the result's camera and input picture; they return a `BackViewReport` (silhouette overlap, refined camera). For any splat: `BackView` + `ARMesh.writeUSDZ(…backView:)` / `ARMesh.dense`. Idol Studio: Export ▸ Back view picture… (needs the camera: a generation, or a .ply with its `_camera.json`). Colour only.
+- **Two pictures, one object: real volume at the back.** `IdolEngine.generate(_:back:)`, `idol generate --back dos.png`: a second generation from a picture taken from behind (half a turn, same framing; it may come from an image model) is registered on the first and fused into the splat, each keeping the half it saw. A tail or folded wings now stick out in profile, in every output (.ply, viewer, USDZ, GLB, STL). `IdolResult.fusion` (`SplatFusionReport`: overlap, outline mismatch at the seam, `isReliable`) says how well they matched; when they do not, the front is kept alone. For existing splats: `SplatFusion.fuse`, `IdolResult.fused(withBack:)`, `idol fuse`, and in Idol Studio "Rebuild the shape of the back". Costs one more generation, about 1 s for the fusion. Checked on one real object so far (a ceramic owl) and on synthetic ones; a slight change of shade can stay visible at the seam.
+- **Cleaner meshes by default (USDZ, GLB, STL, quads): every exported shape changes slightly.** On 8 test objects: no self-intersection and no degenerate face left in any STL, light USDZ or quad mesh.
+  - The invented back is smooth: the density is averaged where the splat is only haze, before the surface is taken (`confidenceSmoothing`, now also in `PrintOptions`; 0 = off). The owl's STL goes from 9 tunnels and a grainy back to none.
+  - Bumps go, edges stay: an edge-aware filter on the normals (`edgeAwareSmoothing`, `--edge-aware-smoothing`, 0 = off).
+  - A local repair untangles crossing and folded faces.
+  - STL: parts joined to the body only by haze are no longer dropped as floaters (the front of the tin robot was missing).
+  - Quads: more regular (81-90 % valence 4, was 78-86 %).
+- **`PrintOptions.gridCells` counts cells over the longest side**, no longer over the height: a flat object got a huge grid (avocado: 22 s and 241 tunnels before, 2-4 s and none now).
+- **Fixed: `SplatEntity` failed on some splats** (`invalid(bufferCapacity:)`) when the number of Gaussians gave a buffer that was not a multiple of 16 bytes.
 
 ## 0.4.0 — 2026-12-13
 

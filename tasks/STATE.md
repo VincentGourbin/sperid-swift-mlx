@@ -34,3 +34,6 @@ fiche T-8.4 · validée · 2026-12-05
 fiche T-8.5 · validée · 2026-12-05
 fiche T-8.6 · validée · 2026-12-05
 fiche T-8.7 · validée · 2026-12-05
+fiche T-8.8 · validée · 2026-12-13
+fiche T-8.8 · validée · 2026-12-13
+fiche T-8.8 · en cours · 2026-12-26 — GATE G-9 posée

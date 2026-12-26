@@ -36,10 +36,15 @@ public struct MeshExtractionOptions: Sendable {
     /// Extra Taubin passes weighted by how unsure the model is: full where the nearby Gaussians are all faint
     /// (the invented back of an object: a thick haze of 0.02-0.08 opacity whose half-transmittance surface is
     /// noise), none where an opaque Gaussian is near (what the input image showed). 0: off.
-    public var confidenceSmoothing = 200
+    /// The filter keeps what is wider than ~20 cells: the grain of the haze is 6-10 cells wide, and the plain Taubin
+    /// pass band (9 cells) let it through.
+    public var confidenceSmoothing = 800
+    static let hazeMu = -0.505
     /// Vertex colours as a viewer outside sees them (`SplatRayColor.seen`), not a κ-weighted mean of the
     /// neighbourhood — which, under a haze, reaches the dark Gaussians of the core. Off: the mean (before Jalon 8).
     public var colorFromOutside = true
+    /// Passes that take the bumps out without rounding the edges, where the model is sure (0: off).
+    public var edgeAwareSmoothing = 20
     /// Pieces smaller than this fraction of the largest are dropped (floaters).
     public var minimumPieceFraction = 0.01
 
@@ -64,9 +69,11 @@ public enum MeshExtraction {
     public static func extract(_ cloud: GaussianCloud, options: MeshExtractionOptions = .init()) -> SplatMesh {
         let n = max(16, options.resolution)
         guard let grid = OpacityField.grid(around: cloud, minimumOpacity: options.minimumOpacity,
-                                           cell: { $0.max() / Float(n - 8) }, padding: 4) else { return SplatMesh() }
+                                           cell: { $0.max() / Float(n - 8) }, padding: 4 + (options.confidenceSmoothing > 0 ? HazeField.margin : 0)) else { return SplatMesh() }
         let field = OpacityField.extinction(cloud, grid: grid, minimumOpacity: options.minimumOpacity, withColor: true)
-        var solid = OpacityField.solid(kappa: field.kappa, grid: grid)
+        let kappa = options.confidenceSmoothing > 0
+            ? HazeField(cloud, grid: grid, minimumOpacity: options.minimumOpacity).calmed(field.kappa) : field.kappa
+        var solid = OpacityField.solid(kappa: kappa, grid: grid)
         solid.keepLargestComponent(minFraction: options.minimumPieceFraction)
         for _ in 0..<4 {
             solid.fillCavities()
@@ -91,7 +98,11 @@ public enum MeshExtraction {
                 if off > 0.35 { w[i] = 1 }
             }
             TriangleMesh.taubin(&positions, edges: quads.flatMap { [($0.x, $0.y), ($0.y, $0.z), ($0.z, $0.w), ($0.w, $0.x)] },
-                                iterations: options.confidenceSmoothing, weights: w)
+                                iterations: options.confidenceSmoothing, mu: MeshExtractionOptions.hazeMu, weights: w)
+        }
+        if options.edgeAwareSmoothing > 0 {
+            let haze = hazeWeights(cloud, grid: grid, at: positions, minimumOpacity: options.minimumOpacity)
+            EdgeAwareSmoothing.run(&positions, faces: quads, iterations: options.edgeAwareSmoothing, weights: haze.map { 1 - $0 })
         }
         // colours: κ-weighted, spread a little so vertices just outside the opaque layer still find them
         let colorSum = grid.blur(grid.blur(field.color)), weight = grid.blur(grid.blur(field.kappa))
@@ -189,6 +200,32 @@ struct HazeField: Sendable {
         self.init(cloud, grid: grid, minimumOpacity: minimumOpacity)
     }
 
+    /// The extinction with its noise averaged out where the splat is only haze (σ ≈ 1.8 % of the longest side), and
+    /// untouched where the model saw something. Done before the threshold: the half-transmittance surface of a noisy
+    /// haze is lumps and tunnels, which no smoothing of the surface takes back. The mean leaves the opaque parts out,
+    /// so a core does not swell into the haze around it.
+    func calmed(_ kappa: [Float]) -> [Float] {
+        let w = peak.map { min(1, max(0, (0.6 - $0) / 0.4)) }
+        guard w.contains(where: { $0 > 0 }) else { return kappa }
+        var sum = zip(kappa, w).map { $0 * $1 }, total = w
+        let sigma = 0.018 * Float(max(grid.dims.x, grid.dims.y, grid.dims.z))
+        // variances add up: 1 + 4 + 9 + … cells², a few passes instead of σ²
+        var spread = 1, left = sigma * sigma
+        repeat {
+            sum = grid.blur(sum, spread: spread); total = grid.blur(total, spread: spread)
+            left -= Float(spread * spread); spread += 1
+        } while left > Float(spread * spread) / 2
+        var out = kappa.indices.map { i in total[i] > 1e-4 ? kappa[i] + w[i] * (sum[i] / total[i] - kappa[i]) : kappa[i] }
+        // a surface that reached the edge of the grid would be left open there
+        let d = grid.dims
+        for z in 0..<d.z { for y in 0..<d.y { for x in 0..<d.x where min(x, y, z) < 2 || x >= d.x - 2 || y >= d.y - 2 || z >= d.z - 2 {
+            out[grid.index(x, y, z)] = 0
+        } } }
+        return out
+    }
+    /// Empty cells `calmed` needs around the Gaussians, on top of the usual padding.
+    static let margin = 8
+
     func weight(grid g: SIMD3<Float>) -> Float { min(1, max(0, (0.6 - SurfaceNets.sample(peak, grid, g)) / 0.4)) }
 
     /// At a point of the export frame (y-up, `SplatMesh.yUp`).
@@ -219,7 +256,8 @@ struct Grid {
     }
 
     /// Separable [1, 4, 6, 4, 1]/16 blur (≈ Gaussian, σ ≈ 1 cell) along x, y, z; slices in parallel.
-    func blur<T: BlurValue>(_ a: [T]) -> [T] {
+    /// `spread`: distance between the samples, for a blur `spread` times wider (after the narrower ones).
+    func blur<T: BlurValue>(_ a: [T], spread: Int = 1) -> [T] {
         let k: [Float] = [1, 4, 6, 4, 1].map { $0 / 16 }
         var src = a, dst = a
         let (nx, ny, nz) = (dims.x, dims.y, dims.z)
@@ -234,7 +272,7 @@ struct Grid {
                             let i = (z * ny + y) * nx + x
                             let c = axis == 0 ? x : (axis == 1 ? y : z)
                             var acc = T.zero
-                            for t in -2...2 where c + t >= 0 && c + t < len { acc = acc + inp[i + t * stride].scaled(k[t + 2]) }
+                            for t in -2...2 where c + t * spread >= 0 && c + t * spread < len { acc = acc + inp[i + t * spread * stride].scaled(k[t + 2]) }
                             out[i] = acc
                         } }
                     }

@@ -353,3 +353,55 @@ public enum ViewProjection {
         return outside.map { !$0 }
     }
 }
+
+// MARK: - back view, end to end
+
+/// A picture of the object's back for the mesh exports (`IdolResult.writeUSDZ(…backView:)`, `idol export
+/// --back-view`): same object and framing as the input picture, plain background or transparent — e.g. an image
+/// model asked to turn the input picture half a turn.
+public struct BackView: Sendable {
+    public var image: RGBAImage
+    /// The camera Idol predicted for the input picture (`IdolResult.camera`, `<name>_camera.json`).
+    public var camera: CameraPose
+    /// The input picture (`IdolResult.preprocessed`, `<name>_input.png`): refines the predicted camera, which
+    /// can be off by ~10°. Without it the predicted camera is used as is.
+    public var input: RGBAImage?
+
+    public init(image: RGBAImage, camera: CameraPose, input: RGBAImage? = nil) {
+        self.image = image
+        self.camera = camera
+        self.input = input
+    }
+}
+
+/// What the back view registration found. Below 0.8 of silhouette overlap the picture is probably not the same
+/// object or framing; the colours are still blended, check the result.
+public struct BackViewReport: Sendable, CustomStringConvertible {
+    /// Radians: the camera Idol predicted, then the one refined on the input picture (equal without one).
+    public let predictedYaw: Float, predictedPitch: Float
+    public let yaw: Float, pitch: Float
+    /// Silhouette agreement after registration (intersection over union, 0-1).
+    public let overlap: Float
+    /// Colour gain applied to the picture to match the sides the model saw.
+    public let gain: SIMD3<Float>
+    public var isReliable: Bool { overlap >= 0.8 }
+
+    public var description: String {
+        String(format: "camera yaw %.1f° → %.1f°, pitch %.1f° → %.1f°; silhouette overlap %.2f; colour gain (%.2f, %.2f, %.2f)",
+               predictedYaw * 180 / .pi, yaw * 180 / .pi, predictedPitch * 180 / .pi, pitch * 180 / .pi, overlap, gain.x, gain.y, gain.z)
+    }
+}
+
+extension ViewProjection {
+    /// The back view registered on `dense`: camera refined on the input picture when given, turned half a turn,
+    /// silhouette fit, colour gain. Nil when the picture holds no object.
+    public static func prepare(_ back: BackView, dense: PolyMesh, cloud: GaussianCloud) -> (views: [ViewProjector], report: BackViewReport)? {
+        let predicted = (yaw: Float(back.camera.yaw), pitch: Float(back.camera.pitch))
+        var cam = predicted
+        if let input = back.input { cam = refineCamera(yaw: cam.yaw, pitch: cam.pitch, input: input, dense: dense) }
+        let views = prepare([.back(of: cam, image: back.image)], dense: dense, cloud: cloud)
+        guard let v = views.first else { return nil }
+        return (views, BackViewReport(predictedYaw: predicted.yaw, predictedPitch: predicted.pitch, yaw: cam.yaw, pitch: cam.pitch,
+                                      overlap: v.iou, gain: v.gain))
+    }
+}

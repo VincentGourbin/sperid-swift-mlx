@@ -19,7 +19,7 @@ struct ContentView: View {
                 VStack(alignment: .leading, spacing: 8) {
                     Group {
                         if #available(macOS 27.0, *) {
-                            SplatView(cloud: model.cloud, id: model.cloudVersion)
+                            SplatView(cloud: model.cloud, id: model.cloudVersion, camera: model.camera)
                         } else {
                             Text("The splat viewer needs macOS 27 (RealityKit Gaussian splats)").foregroundStyle(.secondary)
                         }
@@ -107,6 +107,9 @@ struct ContentView: View {
                         Button("USDZ (Quick Look, AR)…") { saveMesh("usdz") }
                         Button("GLB (Blender, web)…") { saveMesh("glb") }
                         Divider()
+                        Button("Back view picture…") { chooseBackView() }.disabled(model.camera == nil)
+                        if model.backViewURL != nil { Button("Remove the back view") { model.clearBackView() } }
+                        Divider()
                         Button("STL for 3D printing (100 mm, flat base)…") { saveMesh("stl") }
                         Button("STL for 3D printing (100 mm, on a plinth)…") { saveMesh("stl", print: PrintOptions(base: .plinth)) }
                     }
@@ -114,6 +117,13 @@ struct ContentView: View {
                 }
                 if let folder = model.lastOutputFolder {
                     Button("Show .ply") { NSWorkspace.shared.activateFileViewerSelecting([folder]) }
+                }
+            }
+            if let back = model.backViewImage {
+                HStack {
+                    Image(nsImage: back).resizable().scaledToFit().frame(height: 64)
+                    Text("Back view: colours the back of the USDZ / GLB exports").font(.caption).foregroundStyle(.secondary)
+                    Button("Rebuild the shape of the back") { model.rebuildBack() }.disabled(!model.ready || model.busy)
                 }
             }
             if model.busy, let stage = model.stage {
@@ -148,6 +158,13 @@ struct ContentView: View {
         panel.allowedContentTypes = [UTType(filenameExtension: ext) ?? .data]
         panel.nameFieldStringValue = "idol.\(ext)"
         if panel.runModal() == .OK, let url = panel.url { model.exportMesh(to: url, print: options) }
+    }
+
+    func chooseBackView() {
+        let panel = NSOpenPanel()
+        panel.allowedContentTypes = [.image]
+        panel.message = "A picture of the object's back: same object and framing, plain background or transparent"
+        if panel.runModal() == .OK, let url = panel.url { model.setBackView(url) }
     }
 
     func chooseImage() {

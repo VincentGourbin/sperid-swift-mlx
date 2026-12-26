@@ -98,6 +98,20 @@ public final class IdolEngine: @unchecked Sendable {
             }
         } onCancel: { flag.cancel() }
     }
+
+    /// Two pictures of one object, from the front and from behind (half a turn, same framing; the second may come
+    /// from an image model) → one object with real volume on both sides. Two generations in a row, so twice the
+    /// time, and `progress` goes through the stages twice. Check `result.fusion`: when the pictures do not match,
+    /// the object is the front's alone.
+    public func generate(_ image: IdolImage, back: IdolImage, settings: IdolSettings = .turbo,
+                         progress: (@Sendable (IdolProgress) -> Void)? = nil) async throws -> IdolResult {
+        let front = try await generate(image, settings: settings, progress: progress)
+        var same = settings
+        same.seed = front.seed
+        let behind = try await generate(back, settings: same, progress: progress)
+        try Task.checkCancellation()
+        return front.fused(withBack: behind)
+    }
 }
 
 /// Moves a non-Sendable value out of the MLX thread once it is fully built (weights already evaluated).

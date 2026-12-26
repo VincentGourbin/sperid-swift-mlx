@@ -12,6 +12,8 @@ struct GenerateCommand: ParsableCommand {
         commandName: "generate", abstract: "One image → 3D Gaussian splat, like `python -m idol.sample`.")
 
     @Option(help: "Input image (PNG, JPEG, WebP, HEIC…). Real alpha skips background removal.") var image: String
+    @Option(help: "A picture of the same object from behind (half a turn, same framing): a second generation, fused in for real volume at the back.")
+    var back: String?
     @Option(help: "synthetic (renders, crop 1.2) | real (photos, crop 1.7).") var mode = "synthetic"
     @Option(help: "Seed (Swift stream: not the same numbers as torch for the same seed).") var seed: UInt64 = 42
     @Option(help: "Sampling steps.") var steps = 50
@@ -51,12 +53,28 @@ struct GenerateCommand: ParsableCommand {
         let input = try RGBAImage(contentsOf: URL(fileURLWithPath: image))
         var noise = SeededNoise(seed: seed)
         var lastStage = ""
-        let output = try pipeline.generate(image: input, request: request, noise: &noise,
+        var output = try pipeline.generate(image: input, request: request, noise: &noise,
                                            guidance: guidance == "batched" ? .batched : .sequential, useTurbo: turbo,
                                            memory: .fromEnvironment,
                                            progress: { p in
             if p.stage.rawValue != lastStage { print("  \(p.stage.rawValue)…"); lastStage = p.stage.rawValue }
         })
+        if let back {
+            print("back view:"); lastStage = ""
+            var noise = SeededNoise(seed: seed)
+            let behind = try pipeline.generate(image: try RGBAImage(contentsOf: URL(fileURLWithPath: back)), request: request, noise: &noise,
+                                               guidance: guidance == "batched" ? .batched : .sequential, useTurbo: turbo,
+                                               memory: .fromEnvironment,
+                                               progress: { p in
+                if p.stage.rawValue != lastStage { print("  \(p.stage.rawValue)…"); lastStage = p.stage.rawValue }
+            })
+            if let f = SplatFusion.fuse(front: output.cloud, camera: output.camera, back: behind.cloud, backCamera: behind.camera) {
+                print("fusion: \(f.report)")
+                if f.report.isReliable {
+                    output = IdolOutput(cloud: f.cloud, preprocessed: output.preprocessed, camera: output.camera, timings: output.timings)
+                } else { print("warning: the two pictures match poorly (same object, half a turn apart?): the front alone is kept") }
+            } else { print("warning: nothing to fuse in one of the generations: the front alone is kept") }
+        }
         let name = URL(fileURLWithPath: image).deletingPathExtension().lastPathComponent
         session?.beginPhase("8. Write .ply / png / json", category: .postProcess)
         try output.write(to: URL(fileURLWithPath: out), name: name)

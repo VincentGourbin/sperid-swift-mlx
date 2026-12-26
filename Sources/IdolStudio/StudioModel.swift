@@ -37,6 +37,13 @@ final class StudioModel {
     var cloud: GaussianCloud?
     var cloudVersion = 0
     var lastOutputFolder: URL?
+    /// The current splat's input camera and picture (from the generation, or `<name>_camera.json` /
+    /// `<name>_input.png` next to an opened .ply): needed to place a back view.
+    var camera: CameraPose?
+    var inputPicture: RGBAImage?
+    /// Optional picture of the object's back, blended into the USDZ / GLB exports where the model only guessed.
+    var backViewURL: URL?
+    var backViewImage: NSImage?
     var timings = ""
 
     let root = ModelsDirectory.resolve()
@@ -99,6 +106,10 @@ final class StudioModel {
         guard let cloud else { return }
         status = "Exporting \(url.lastPathComponent)…"
         let snapshot = cloud
+        let back: BackView?
+        if let backViewURL, let camera, let image = try? RGBAImage(contentsOf: backViewURL) {
+            back = BackView(image: image, camera: camera, input: inputPicture)
+        } else { back = nil }
         DispatchQueue.global(qos: .userInitiated).async {
             do {
                 if url.pathExtension.lowercased() == "stl" {
@@ -112,17 +123,72 @@ final class StudioModel {
                     Task { @MainActor in self.status = text }
                     return
                 }
-                let mesh = MeshExtraction.extract(snapshot)
-                var triangles = mesh.triangleCount
-                if url.pathExtension.lowercased() == "glb" { try GLBWriter.write(mesh, to: url) } else {
-                    let low = ARMesh.make(snapshot, dense: PolyMesh(mesh))       // light, textured (G-7)
+                let triangles: Int
+                var report: BackViewReport?
+                if url.pathExtension.lowercased() == "glb" {
+                    let dense = try ARMesh.dense(snapshot, backView: back)
+                    try GLBWriter.write(dense.mesh, to: url)
+                    triangles = dense.mesh.triangleCount; report = dense.report
+                } else {
+                    let dense = PolyMesh(MeshExtraction.extract(snapshot))
+                    let views = try back.map { b -> [ViewProjector] in
+                        guard let r = ViewProjection.prepare(b, dense: dense, cloud: snapshot) else {
+                            throw SperidError.invalidRequest("back view: no object found in the picture")
+                        }
+                        report = r.report
+                        return r.views
+                    } ?? []
+                    let low = ARMesh.make(snapshot, dense: dense, views: views)       // light, textured (G-7)
                     try TexturedUSDZWriter.write(low, to: url)
                     triangles = low.triangleCount
                 }
-                Task { @MainActor [triangles] in self.status = "Exported \(url.lastPathComponent) (\(triangles) triangles)" }
+                var text = "Exported \(url.lastPathComponent) (\(triangles) triangles)"
+                if let report {
+                    text += String(format: report.isReliable ? " — back view matched (%.2f)" : " — back view matched poorly (%.2f): same object and framing?",
+                                   report.overlap)
+                }
+                Task { @MainActor [text] in self.status = text }
             } catch {
                 Task { @MainActor in self.status = "Export failed: \(error.localizedDescription)" }
             }
+        }
+    }
+
+    /// A picture of the back for the next exports; needs the input camera (a generation, or an opened .ply with
+    /// its `_camera.json`).
+    func setBackView(_ url: URL) {
+        guard camera != nil else { status = "A back view needs the input camera (<name>_camera.json next to the .ply)"; return }
+        backViewURL = url
+        backViewImage = NSImage(contentsOf: url)
+        status = "Back view set: the USDZ / GLB exports will use it"
+    }
+
+    func clearBackView() { backViewURL = nil; backViewImage = nil }
+
+    /// Generates the object again from the back picture and fuses it into the current splat (`SplatFusion`).
+    func rebuildBack() {
+        guard let url = backViewURL, let engine, let front = cloud, let camera, !busy else { return }
+        let settings = IdolSettings(mode: mode, seed: seed, turbo: turbo, steps: steps, guidance: cfg, timeShift: rescaleT, gaussians: numGaussians)
+        busy = true
+        status = "Generating the back…"
+        task = Task {
+            do {
+                let back = try await engine.generate(.url(url), settings: settings) { p in
+                    Task { @MainActor in self.stage = p.stage; self.fraction = p.fraction }
+                }
+                let fused = await Task.detached { SplatFusion.fuse(front: front, camera: camera, back: back.cloud, backCamera: back.camera) }.value
+                if let fused, fused.report.isReliable {
+                    cloud = fused.cloud; cloudVersion += 1; clearBackView()
+                    status = "Back rebuilt (\(fused.report))"
+                } else {
+                    status = "The back does not match this object: nothing changed" + (fused.map { " (\($0.report))" } ?? "")
+                }
+            } catch is CancellationError {
+                status = "Cancelled"
+            } catch {
+                status = "Failed: \(error.localizedDescription)"
+            }
+            busy = false; stage = nil
         }
     }
 
@@ -130,6 +196,10 @@ final class StudioModel {
     func openPLY(_ url: URL) {
         do {
             cloud = try PLYReader.read(url); cloudVersion += 1
+            let stem = url.deletingPathExtension().path
+            camera = (try? Data(contentsOf: URL(fileURLWithPath: stem + "_camera.json"))).flatMap { try? JSONDecoder().decode(CameraPose.self, from: $0) }
+            inputPicture = try? RGBAImage(contentsOf: URL(fileURLWithPath: stem + "_input.png"))
+            clearBackView()
             timings = "\(url.lastPathComponent) · \(cloud!.count) Gaussians"
         } catch { status = "Could not read \(url.lastPathComponent): \(error.localizedDescription)" }
     }
@@ -165,6 +235,7 @@ final class StudioModel {
                 timings = String(format: "%d Gaussians · %@ · encode %.1f s · denoise %.0f s · decode %.1f s",
                                  result.cloud.count, settings.turbo ? "turbo 5 steps" : "\(settings.steps) steps",
                                  t["encode"] ?? 0, t["denoise"] ?? 0, t["decode"] ?? 0)
+                camera = result.camera; inputPicture = result.preprocessed; clearBackView()
                 cloud = result.cloud; cloudVersion += 1; lastOutputFolder = folder; status = "Done"
             } catch is CancellationError {
                 status = "Cancelled"

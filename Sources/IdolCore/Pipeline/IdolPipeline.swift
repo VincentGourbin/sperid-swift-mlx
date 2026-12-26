@@ -14,6 +14,10 @@ public struct IdolOutput {
     public let camera: CameraPose
     public let timings: [String: Double]
 
+    package init(cloud: GaussianCloud, preprocessed: RGBAImage, camera: CameraPose, timings: [String: Double]) {
+        self.cloud = cloud; self.preprocessed = preprocessed; self.camera = camera; self.timings = timings
+    }
+
     /// `<name>.ply`, `<name>_input.png`, `<name>_camera.json`, like `python -m idol.sample`.
     public func write(to folder: URL, name: String) throws {
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)

@@ -84,6 +84,16 @@ struct VoxelSolid {
         return lo <= hi ? lo...hi : nil
     }
 
+    /// Cells spanned by the matter along its longest axis.
+    var longestExtent: Int {
+        var lo = SIMD3(repeating: Int.max), hi = SIMD3(repeating: -1), i = 0
+        for z in 0..<nz { for y in 0..<ny { for x in 0..<nx {
+            if v[i] != 0 { lo.x = min(lo.x, x); hi.x = max(hi.x, x); lo.y = min(lo.y, y); hi.y = max(hi.y, y); lo.z = min(lo.z, z); hi.z = max(hi.z, z) }
+            i += 1
+        } } }
+        return hi.x < 0 ? 1 : max(hi.x - lo.x, hi.y - lo.y, hi.z - lo.z) + 1
+    }
+
     // MARK: - Morphology (exact Euclidean distance, Felzenszwalb-Huttenlocher)
 
     /// Squared distance, in cells, from every voxel to the nearest voxel whose value is `value`.

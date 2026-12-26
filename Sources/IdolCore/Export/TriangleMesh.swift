@@ -93,14 +93,18 @@ struct TriangleMesh {
             if !neighbours[Int(a)].contains(b) { neighbours[Int(a)].append(b) }
             if !neighbours[Int(b)].contains(a) { neighbours[Int(b)].append(a) }
         }
+        // vertices of weight 0 stay where they are, in both buffers
+        let active = positions.indices.filter { !neighbours[$0].isEmpty && (weights?[$0] ?? 1) != 0 }
+        guard !active.isEmpty else { return }
         var next = positions
         for _ in 0..<iterations {
             for factor in [lambda, mu] {
                 positions.withUnsafeBufferPointer { cur in
                     next.withUnsafeMutableBufferPointer { out in
                         DispatchQueue.concurrentPerform(iterations: 64) { chunk in
-                            let n = cur.count, a = chunk * n / 64, e = (chunk + 1) * n / 64
-                            for i in a..<e where !neighbours[i].isEmpty {
+                            let n = active.count, a = chunk * n / 64, e = (chunk + 1) * n / 64
+                            for k in a..<e {
+                                let i = active[k]
                                 var mean = SIMD3<Double>.zero
                                 for j in neighbours[i] { mean += cur[Int(j)] }
                                 mean /= Double(neighbours[i].count)
@@ -112,6 +116,14 @@ struct TriangleMesh {
                 swap(&positions, &next)
             }
         }
+    }
+
+    /// `MeshRepair.untangle`.
+    mutating func untangle() {
+        var p = positions.map { SIMD3<Float>($0) }
+        let before = p
+        MeshRepair.untangle(&p, triangles: triangles, neighbours: MeshRepair.neighbours(triangles.map { SIMD4($0, -1) }, count: p.count))
+        for i in p.indices where p[i] != before[i] { positions[i] = SIMD3<Double>(p[i]) }
     }
 
     // MARK: - Checks
@@ -250,6 +262,8 @@ enum Decimation {
         /// Weight (× the mean triangle area) of a point quadric pulling every vertex towards where it started:
         /// where the planes are degenerate (thin fans), the free optimum can shoot a spike out of the surface.
         var anchor = 0.0
+        /// Per vertex: true keeps it (no collapse touches it). Empty: none.
+        var locked: [Bool] = []
     }
 
     static func run(_ mesh: inout TriangleMesh, targetTriangles: Int, options: Options = .init()) {
@@ -301,6 +315,7 @@ enum Decimation {
             let e = simd_length_squared(y - x) + simd_length_squared(z - y) + simd_length_squared(x - z)
             return e > 0 ? 2 * 3.0.squareRoot() * simd_length(simd_cross(y - x, z - x)) / e : 0
         }
+        func isLocked(_ v: Int32) -> Bool { !options.locked.isEmpty && options.locked[Int(v)] }
         var heap = MinHeap()
         heap.items.reserveCapacity(tris.count * 2)
         var count = tris.count
@@ -310,7 +325,7 @@ enum Decimation {
             heap.items.removeAll(keepingCapacity: true)
         }
         for (i, t) in tris.enumerated() where triAlive[i] {
-            for (a, b) in [(t.x, t.y), (t.y, t.z), (t.z, t.x)] where a < b { heap.push(candidate(a, b)) }
+            for (a, b) in [(t.x, t.y), (t.y, t.z), (t.z, t.x)] where a < b && !isLocked(a) && !isLocked(b) { heap.push(candidate(a, b)) }
         }
         let before = count
         while count > targetTriangles, let c = heap.pop() {
@@ -363,7 +378,7 @@ enum Decimation {
             quadric[Int(a)] = quadric[Int(a)] + quadric[Int(b)]
             version[Int(a)] &+= 1
             // only a's quadric and position changed: re-cost its edges (the others are re-checked when popped)
-            for n in neighbours(a) { heap.push(candidate(min(a, n), max(a, n))) }
+            for n in neighbours(a) where !isLocked(n) { heap.push(candidate(min(a, n), max(a, n))) }
         }
         if count == before { break }
         }

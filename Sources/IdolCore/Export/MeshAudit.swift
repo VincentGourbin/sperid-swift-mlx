@@ -142,7 +142,7 @@ public struct MeshAudit: Sendable, CustomStringConvertible {
                         let u = tris[j]
                         for v in [u.x, u.y, u.z] where v == t.x || v == t.y || v == t.z { return }
                         let e = p[Int(u.x)], f = p[Int(u.y)], g = p[Int(u.z)]
-                        if segmentsCross([a, b, d], e, f, g) || segmentsCross([e, f, g], a, b, d) { n.append((i, j)) }
+                        if segmentsCross((a, b, d), e, f, g) || segmentsCross((e, f, g), a, b, d) { n.append((i, j)) }
                     }
                 }
                 cbuf[c] = n
@@ -152,16 +152,16 @@ public struct MeshAudit: Sendable, CustomStringConvertible {
     }
 
     /// Does an edge of triangle `edges` pass through triangle abc (strictly inside both)?
-    static func segmentsCross(_ edges: [SIMD3<Float>], _ a: SIMD3<Float>, _ b: SIMD3<Float>, _ c: SIMD3<Float>) -> Bool {
+    static func segmentsCross(_ edges: (SIMD3<Float>, SIMD3<Float>, SIMD3<Float>), _ a: SIMD3<Float>, _ b: SIMD3<Float>, _ c: SIMD3<Float>) -> Bool {
         let n = simd_cross(b - a, c - a)
-        for k in 0..<3 {
-            let s = edges[k], e = edges[(k + 1) % 3]
-            let ds = simd_dot(n, s - a), de = simd_dot(n, e - a)
-            guard (ds > 0 && de < 0) || (ds < 0 && de > 0) else { continue }
+        // no array here: this runs for every pair of neighbouring triangles, millions of times per export
+        let d0 = simd_dot(n, edges.0 - a), d1 = simd_dot(n, edges.1 - a), d2 = simd_dot(n, edges.2 - a)
+        func crosses(_ s: SIMD3<Float>, _ ds: Float, _ e: SIMD3<Float>, _ de: Float) -> Bool {
+            guard (ds > 0 && de < 0) || (ds < 0 && de > 0) else { return false }
             let x = s + (ds / (ds - de)) * (e - s)
             let w0 = simd_dot(n, simd_cross(b - a, x - a)), w1 = simd_dot(n, simd_cross(c - b, x - b)), w2 = simd_dot(n, simd_cross(a - c, x - c))
-            if w0 > 0 && w1 > 0 && w2 > 0 { return true }
+            return w0 > 0 && w1 > 0 && w2 > 0
         }
-        return false
+        return crosses(edges.0, d0, edges.1, d1) || crosses(edges.1, d1, edges.2, d2) || crosses(edges.2, d2, edges.0, d0)
     }
 }

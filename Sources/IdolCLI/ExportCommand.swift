@@ -19,7 +19,7 @@ struct ExportCommand: ParsableCommand {
     @Option(help: "Texture size (texels) of the baked low-poly mesh.") var textureSize = 2048
     @Option(help: "AR: real height in metres of the --glb/--usdz/--obj mesh, standing on y = 0 (0: model units, as before).") var heightM: Double = 0
     @Option(help: "Material roughness of --glb/--usdz/--obj meshes: 1 matte; ~0.3-0.5 for glazed or varnished objects.") var roughness: Float = 1
-    @Option(help: "Extra smoothing passes where the splat is only a faint haze (the invented back); 0: off.") var hazeSmoothing = 200
+    @Option(help: "Extra smoothing passes where the splat is only a faint haze (the invented back); 0: off.") var hazeSmoothing = 800
     @Flag(help: "Print a quality audit of every mesh written (defects, topology, distance to the dense surface).") var audit = false
     @OptionGroup var print3D: PrintArguments
 
@@ -40,6 +40,7 @@ struct ExportCommand: ParsableCommand {
         guard glb != nil || usdz != nil || obj != nil else { return }
         var extraction = MeshExtractionOptions(resolution: resolution)
         extraction.confidenceSmoothing = hazeSmoothing
+        extraction.edgeAwareSmoothing = print3D.edgeAwareSmoothing
         var mesh = MeshExtraction.extract(cloud, options: extraction)
         print(String(format: "mesh: %d vertices, %d triangles (%.1f s)", mesh.positions.count, mesh.triangleCount, Date().timeIntervalSince(start)))
         if audit { print("audit surface: \(MeshAudit.measure(PolyMesh(mesh)))") }
@@ -83,20 +84,16 @@ struct ExportCommand: ParsableCommand {
             throw ValidationError("--back-view needs the input camera: --camera file.json (idol generate writes <name>_camera.json)")
         }
         let pose = try JSONDecoder().decode(CameraPose.self, from: Data(contentsOf: cameraURL))
-        var cam = (yaw: Float(pose.yaw), pitch: Float(pose.pitch))
         let inputPath = inputImage ?? stem + "_input.png"
-        if FileManager.default.fileExists(atPath: inputPath) {
-            let t = Date()
-            cam = ViewProjection.refineCamera(yaw: cam.yaw, pitch: cam.pitch, input: try RGBAImage(contentsOf: URL(fileURLWithPath: inputPath)), dense: dense)
-            print(String(format: "camera refined on the input picture: yaw %.1f° → %.1f°, pitch %.1f° → %.1f° (%.1f s)",
-                         pose.yaw * 180 / .pi, Double(cam.yaw) * 180 / .pi, pose.pitch * 180 / .pi, Double(cam.pitch) * 180 / .pi, Date().timeIntervalSince(t)))
-        }
+        let input = FileManager.default.fileExists(atPath: inputPath) ? try RGBAImage(contentsOf: URL(fileURLWithPath: inputPath)) : nil
         let t = Date()
-        let views = ViewProjection.prepare([.back(of: cam, image: try RGBAImage(contentsOf: URL(fileURLWithPath: backView)))], dense: dense, cloud: cloud)
-        guard let v = views.first else { throw ValidationError("--back-view: no object found in the picture") }
-        print(String(format: "back view registered: silhouette overlap %.2f, colour gain (%.2f, %.2f, %.2f) (%.1f s)",
-                     v.iou, v.gain.x, v.gain.y, v.gain.z, Date().timeIntervalSince(t)))
-        if v.iou < 0.8 { print("warning: the back view's silhouette matches the model's poorly (\(String(format: "%.2f", v.iou))): same object, same framing?") }
+        let back = BackView(image: try RGBAImage(contentsOf: URL(fileURLWithPath: backView)), camera: pose, input: input)
+        guard let (views, report) = ViewProjection.prepare(back, dense: dense, cloud: cloud) else {
+            throw ValidationError("--back-view: no object found in the picture")
+        }
+        print(String(format: "back view (%.1f s): %@%@", Date().timeIntervalSince(t), report.description,
+                     input == nil ? " (no input picture: predicted camera)" : ""))
+        if !report.isReliable { print("warning: the back view's silhouette matches the model's poorly: same object, same framing?") }
         return views
     }
 }
@@ -140,7 +137,8 @@ struct PrintArguments: ParsableArguments {
     @Option(help: "Minimum wall / part thickness in mm.") var thickness: Float = 1.2
     @Option(help: "Base: flat (cut flat) | plinth (slab under the object) | none.") var base = "flat"
     @Option(help: "Maximum triangles (quadric decimation; 0: none).") var maxTriangles = 200_000
-    @Option(help: "Clean-up grid cells over the object's height (finer pits the surface).") var cells: Int?
+    @Option(help: "Passes that take the bumps out of every mesh without rounding its edges (0: off).") var edgeAwareSmoothing = 20
+    @Option(help: "Clean-up grid cells over the object's longest side (finer pits the surface).") var cells: Int?
     @Option(help: "Gaussians below this opacity are ignored for the print solid.") var printMinOpacity: Float?
     @Option(help: "Taubin smoothing passes (removes the voxel steps).") var smoothing: Int?
     @Flag(help: "Thicken thin parts without closing the gaps between parts (fingers stay apart).") var keepGaps = false
@@ -161,6 +159,7 @@ struct PrintArguments: ParsableArguments {
             if let printMinOpacity { o.minimumOpacity = printMinOpacity }
             if let smoothing { o.smoothingIterations = smoothing }
             o.keepGaps = keepGaps
+            o.edgeAwareSmoothing = edgeAwareSmoothing
             return o
         }
     }

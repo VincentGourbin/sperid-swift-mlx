@@ -232,6 +232,98 @@ struct MeshToolsTests {
         #expect(a.distanceP95 < 0.5 && a.flipped == 0)
     }
 
+    /// Two neighbouring vertices pushed through the far side: the repair takes the crossings out and moves little else.
+    @Test func untangleRemovesCrossingsLocally() {
+        var m = Self.cubeSphere(n: 16)
+        let before = m.positions
+        for i in 0..<2 { m.positions[i] = -1.1 * m.positions[i] }
+        #expect(MeshAudit.measure(m).selfIntersections > 0)
+        m.untangle()
+        #expect(MeshAudit.measure(m).selfIntersections == 0)
+        let moved = zip(m.positions, before).filter { simd_distance($0, $1) > 1e-6 }.count
+        #expect(moved < before.count / 3, "\(moved) of \(before.count) vertices moved")
+    }
+
+    /// An egg-shaped shell of Gaussians with a nose in front (+y) and a tail behind (−y); each "generation" is
+    /// opaque where its camera looks and haze, without its appendage, on the other side.
+    static func halfSeen(front: Bool, turn: Float = 0, scale: Float = 1, shift: SIMD3<Float> = .zero, gray: Float) -> GaussianCloud {
+        var c = GaussianCloud(xyz: [], featuresDC: [], scaling: [], rotation: [], opacity: [])
+        func add(_ p: SIMD3<Float>, _ o: Float) {
+            let q = SIMD3(cos(turn) * p.x - sin(turn) * p.y, sin(turn) * p.x + cos(turn) * p.y, p.z) * scale + shift
+            c.xyz += [q.x, q.y, q.z]; c.scaling += [0.02, 0.02, 0.02].map { $0 * scale }; c.rotation += [1, 0, 0, 0]
+            let f = (gray - 0.5) / MeshExtraction.shC0
+            c.featuresDC += [f, f, f]; c.opacity.append(o)
+        }
+        for p in sphere(radius: 1, rings: 32, segments: 64).positions {
+            let y = front ? p.y : -p.y
+            add(SIMD3(0.28 * p.x, 0.18 * p.y, 0.4 * p.z), y > -0.1 ? 0.9 : 0.3)
+        }
+        for p in sphere(radius: 0.07, rings: 16, segments: 32).positions {
+            add(p + (front ? SIMD3(0, 0.2, 0.1) : SIMD3(0.05, -0.2, -0.2)), 0.9)
+        }
+        return c
+    }
+
+    @Test func fusionRegistersTheBackAndKeepsBothSides() throws {
+        // the front camera looks from +y (yaw 0); the back generation comes turned, smaller, shifted and darker
+        let front = Self.halfSeen(front: true, gray: 0.6)
+        let back = Self.halfSeen(front: false, turn: .pi + 0.1, scale: 0.9, shift: SIMD3(0.02, -0.01, 0.03), gray: 0.5)
+        let camera = CameraPose(yaw: 0, pitch: 0, radius: 2, fov: 40)
+        let r = try #require(SplatFusion.fuse(front: front, camera: camera, back: back, backCamera: camera, cells: 40))
+        #expect(r.report.isReliable, "\(r.report)")
+        #expect(abs(r.report.scale - 1 / 0.9) < 0.03, "\(r.report)")
+        #expect(simd_reduce_max(simd_abs(r.report.gain - 1.2)) < 0.06, "\(r.report)")
+        func opaque(near p: SIMD3<Float>) -> Int { (0..<r.cloud.count).count { r.cloud.opacity[$0] > 0.8 && simd_distance(r.cloud.position($0), p) < 0.07 } }
+        #expect(opaque(near: SIMD3(0, 0.27, 0.1)) > 50, "the nose, from the front")
+        let behind = (0..<r.cloud.count).filter { r.cloud.opacity[$0] > 0.8 && r.cloud.position($0).y < -0.2 }.map { r.cloud.position($0) }
+        let tail = behind.reduce(.zero, +) / Float(max(1, behind.count))
+        // placed to a cell of the grids compared (0.02), depth being the loosest
+        #expect(behind.count > 60 && simd_reduce_max(simd_abs(tail - SIMD3(0.05, -0.235, -0.2))) < 0.025, "the tail, from the back: \(behind.count) at \(tail), \(r.report)")
+        // the front side is the front generation, untouched
+        let kept = Set((0..<front.count).filter { front.position($0).y > 0.1 }.map { front.position($0) })
+        #expect(kept.isSubset(of: Set((0..<r.cloud.count).map { r.cloud.position($0) })))
+        let mesh = MeshExtraction.extract(r.cloud, options: .init(resolution: 48))
+        #expect(MeshAudit.measure(PolyMesh(mesh)).shells == 1)
+    }
+
+    @Test func fusionReportsTwoDifferentObjects() throws {
+        let camera = CameraPose(yaw: 0, pitch: 0, radius: 2, fov: 40)
+        var other = Self.halfSeen(front: false, gray: 0.5)
+        for i in 0..<other.count { other.xyz[3 * i + 2] *= 0.25 }
+        let r = try #require(SplatFusion.fuse(front: Self.halfSeen(front: true, gray: 0.5), camera: camera, back: other,
+                                              backCamera: CameraPose(yaw: .pi, pitch: 0, radius: 2, fov: 40), cells: 32))
+        #expect(!r.report.isReliable, "\(r.report)")
+    }
+
+    /// A haze of random density: averaged where every Gaussian is faint, exact where one is opaque.
+    @Test func hazeIsCalmedAndTheSeenPartKept() {
+        var c = GaussianCloud(xyz: [], featuresDC: [], scaling: [], rotation: [], opacity: [])
+        var seed: UInt64 = 7
+        func random() -> Float { seed = seed &* 6364136223846793005 &+ 1442695040888963407; return Float(seed >> 40) / Float(1 << 24) }
+        for _ in 0..<6000 {
+            let p = SIMD3(random() - 0.5, random() - 0.5, random() - 0.5)
+            c.xyz += [p.x, p.y, p.z]; c.featuresDC += [0, 0, 0]; c.scaling += [0.01, 0.01, 0.01]; c.rotation += [1, 0, 0, 0]
+            c.opacity.append(p.x > 0.2 ? 0.9 : 0.04)
+        }
+        let grid = OpacityField.grid(around: c, minimumOpacity: 0, cell: { $0.max() / 36 }, padding: 12)!
+        let kappa = OpacityField.extinction(c, grid: grid, minimumOpacity: 0), calm = HazeField(c, grid: grid, minimumOpacity: 0).calmed(kappa)
+        func spread(_ v: [Float], _ x: ClosedRange<Float>) -> (mean: Float, deviation: Float) {
+            var s: [Float] = []
+            for k in 0..<grid.count {
+                let p = grid.position(SIMD3(Float(k % grid.dims.x), Float(k / grid.dims.x % grid.dims.y), Float(k / (grid.dims.x * grid.dims.y))))
+                if x.contains(p.x), abs(p.y) < 0.3, abs(p.z) < 0.3 { s.append(v[k]) }
+            }
+            let m = s.reduce(0, +) / Float(s.count)
+            return (m, (s.reduce(0) { $0 + ($1 - m) * ($1 - m) } / Float(s.count)).squareRoot())
+        }
+        let raw = spread(kappa, -0.4 ... -0.1), out = spread(calm, -0.4 ... -0.1)
+        #expect(out.deviation < 0.4 * raw.deviation && abs(out.mean - raw.mean) < 0.1 * raw.mean, "\(raw) → \(out)")
+        #expect(calm.indices.allSatisfy { k in
+            let x = grid.position(SIMD3(Float(k % grid.dims.x), 0, 0)).x
+            return x < 0.3 || x > 0.42 || calm[k] == kappa[k] || kappa[k] == 0 || calm[k] == 0 || abs(calm[k] - kappa[k]) < 0.5 * kappa[k]
+        })
+    }
+
     /// The invented back of an object: a thick haze of faint, light Gaussians over an opaque dark core. A viewer
     /// outside sees the haze's colour; the old ±1 % slab around a surface lying inside the haze saw the core.
     @Test func hazeIsSeenFromOutside() {
@@ -282,5 +374,33 @@ struct MeshToolsTests {
         #expect(left.z > 0.7 && left.x < 0.3, "export +x is the picture's left: \(left)")
         #expect(right.x > 0.7 && right.z < 0.3, "export −x is the picture's right: \(right)")
         #expect(simd_length(color(near: SIMD3(0, 0, 1)) - SIMD3(repeating: 0.5)) < 1e-4, "the far side keeps its colour")
+    }
+
+    @Test func backViewAPIReportsTheRegistrationAndLeavesOutputsAloneWithout() throws {
+        var mesh = Self.sphere(radius: 0.3)
+        mesh.colors = Array(repeating: SIMD3(repeating: 0.5), count: mesh.positions.count)
+        var xyz: [Float] = [], dc: [Float] = [], sc: [Float] = [], rot: [Float] = [], op: [Float] = []
+        for p in mesh.positions {
+            let o = SIMD3(p.x, -p.z, p.y)
+            xyz += [o.x, o.y, o.z]; dc += [0, 0, 0]; sc += [0.02, 0.02, 0.02]; rot += [1, 0, 0, 0]; op += [0.04]
+        }
+        let cloud = GaussianCloud(xyz: xyz, featuresDC: dc, scaling: sc, rotation: rot, opacity: op)
+        var img = RGBAImage(width: 256, height: 256)
+        for y in 0..<256 { for x in 0..<256 {
+            let c: [UInt8] = simd_length(SIMD2(Float(x) - 128, Float(y) - 120)) < 80 ? [20, 40, 230] : [235, 235, 235]
+            img.pixels.replaceSubrange((4 * (y * 256 + x))..<(4 * (y * 256 + x) + 4), with: c + [255])
+        } }
+        // the input camera half a turn away from the picture's: yaw π + π = the camera of the test above
+        let back = BackView(image: img, camera: CameraPose(yaw: .pi, pitch: 0, radius: 1000, fov: 70))
+        let r = try #require(ViewProjection.prepare(back, dense: mesh, cloud: cloud))
+        #expect(r.report.overlap > 0.9 && r.report.isReliable, "\(r.report)")
+        #expect(r.report.yaw == r.report.predictedYaw, "no input picture: the predicted camera")
+        // an empty picture is refused
+        let empty = BackView(image: RGBAImage(width: 64, height: 64, pixels: [UInt8](repeating: 255, count: 64 * 64 * 4)), camera: back.camera)
+        #expect(throws: (any Error).self) { try ARMesh.dense(cloud, extraction: .init(resolution: 32), backView: empty) }
+        // without a back view, the dense mesh is the plain extraction
+        let options = MeshExtractionOptions(resolution: 32)
+        let plain = MeshExtraction.extract(cloud, options: options), viaAPI = try ARMesh.dense(cloud, extraction: options)
+        #expect(plain.positions == viaAPI.mesh.positions && plain.colors == viaAPI.mesh.colors && viaAPI.report == nil)
     }
 }

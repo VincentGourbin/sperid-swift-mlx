@@ -54,3 +54,9 @@ Gabarit dans `AGENTS.md` §6. Une réponse est datée et recopiée sous la quest
 - À regarder : `.local-runs/fluxforge-owl/avant-apres-J8.png` (splat / avant / après) et `owl-v2.usdz` ; galerie `.local-runs/mesh/g8/galerie.png`.
 - Options : A) garder ; B) aller plus loin sur le dos — générer une vue arrière (Fluxforge) et la reprojeter là où la confiance est faible (`plan/17-export-critique.md` §17.3) ; C) revenir en arrière sur une partie (dire laquelle).
 - Suite (2026-12-05, réponse « go » à la piste B) : **T-8.7 faite** — `idol export --back-view dos.png`. Dos de la chouette généré en image-to-image (Fluxforge Klein 9B), reprojeté : `.local-runs/fluxforge-owl/vue-dos-avant-apres.png` (image du dos / avant / après / face inchangée), `owl-dos.usdz`. G-8 reste ouverte : garder les défauts du Jalon 8 ? suite = flancs (±90°) ou forme depuis la silhouette du dos ?
+- **Décision (2026-12-13) : défauts du Jalon 8 gardés ; suite = T-8.8.** G-8 fermée. 0.4.0 publiée avant.
+
+## ⛔ GATE G-9 — maillages propres et forme du dos (T-8.8) — 2026-12-26
+- La forme par défaut de tous les exports change ; une seconde image donne un dos en volume.
+- À regarder : `.local-runs/mesh/g9/avant-apres.png` (STL 0.4.0 / maintenant), `.local-runs/mesh/g9/chouette-fusion.png`, et `owl.usdz` / `owl.stl` à côté.
+- Options : A) garder ; B) garder sauf une partie (dire laquelle) ; C) essayer d'abord la fusion sur d'autres objets.

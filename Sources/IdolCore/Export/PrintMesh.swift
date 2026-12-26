@@ -15,8 +15,9 @@ public struct PrintOptions: Sendable {
     }
     /// Height of the printed object (z, the bed's normal).
     public var heightMM: Float = 100
-    /// Cells of the clean-up grid over the object's height (192 on 100 mm ≈ 0.5 mm). Every Gaussian is an
-    /// exact kernel, widened to 0.6 cell when thinner, so a finer grid sharpens without pitting.
+    /// Cells of the clean-up grid over the object's longest side (192 on 100 mm ≈ 0.5 mm). Finer than the
+    /// Gaussians, the surface pits and fills with tunnels: counted over the height until 0.4, a flat avocado got
+    /// 440 cells across, genus 241 and a 22 s export (0 and 1 s now).
     public var gridCells = 192
     /// Every part ends up at least this thick (wires, sheets, ears); cracks narrower than it close.
     public var minThicknessMM: Float = 1.2
@@ -29,12 +30,17 @@ public struct PrintOptions: Sendable {
     /// Taubin smoothing passes: 60 removes the one-cell voxel steps without shrinking the object
     /// (foosball, 2026-11-16: volume 512.9 → 511.9 cm³, steps gone; 10 left them).
     public var smoothingIterations = 60
+    /// Extra passes where the splat is only a faint haze (the invented back), as `MeshExtractionOptions.confidenceSmoothing`:
+    /// without them a single-picture back prints as grain. 0: off.
+    public var confidenceSmoothing = 800
     /// Gaussians below this opacity are ignored. 0: a solid needs every Gaussian — the top of the fox's head is
     /// made of Gaussians below 0.05 opacity, which only add up to an opaque surface along a ray.
     public var minimumOpacity: Float = 0
     /// Thicken thin parts without closing the cracks between parts (fingers closer than `minThicknessMM` stay
     /// apart). Off: cracks narrower than the minimum thickness close (0.3 behaviour).
     public var keepGaps = false
+    /// Passes that take the bumps out without rounding the edges, after the smoothing (0: off).
+    public var edgeAwareSmoothing = 20
 
     public init(heightMM: Float = 100, minThicknessMM: Float = 1.2, base: Base = .flat, maxTriangles: Int = 200_000) {
         self.heightMM = heightMM
@@ -90,15 +96,16 @@ public enum PrintPreparation {
         }
         let rMM = opt.minThicknessMM / 2
         let plinthMM = opt.base == .plinth ? opt.plinthThicknessMM + opt.plinthMarginMM : 0
-        // first pass: cell from the Gaussians' height; a second pass corrects it once the floaters are gone
+        // first pass: cell from the Gaussians' extent; a second pass corrects it once the floaters are gone
         var cellScale: Float = 1
         var built: (solid: VoxelSolid, grid: Grid, fragments: Int, mmPerCell: Float)?
         for attempt in 0..<2 {
             let targetCells = Float(opt.gridCells)
-            let padding = Int(((rMM + plinthMM) / (opt.heightMM / targetCells)).rounded(.up)) + 4
+            let padding = Int(((rMM + plinthMM) / (opt.heightMM / targetCells)).rounded(.up)) + 4 + (opt.confidenceSmoothing > 0 ? HazeField.margin : 0)
             guard let g = OpacityField.grid(around: cloud, minimumOpacity: opt.minimumOpacity,
-                                            cell: { $0.z / targetCells * cellScale }, padding: padding) else { return nil }
-            let kappa = OpacityField.extinction(cloud, grid: g, minimumOpacity: opt.minimumOpacity)
+                                            cell: { $0.max() / targetCells * cellScale }, padding: padding) else { return nil }
+            var kappa = OpacityField.extinction(cloud, grid: g, minimumOpacity: opt.minimumOpacity)
+            if opt.confidenceSmoothing > 0 { kappa = HazeField(cloud, grid: g, minimumOpacity: opt.minimumOpacity).calmed(kappa) }
             lap("extinction \(g.dims)")
             var solid = OpacityField.solid(kappa: kappa, grid: g)
             lap("solid (seen from above and the sides)")
@@ -108,7 +115,7 @@ public enum PrintPreparation {
             lap("pieces + cavities")
             let mmPerCell = opt.heightMM / Float(zr.count)
             built = (solid, g, fragments, mmPerCell)
-            let ratio = mmPerCell / (opt.heightMM / targetCells)
+            let ratio = targetCells / Float(solid.longestExtent)
             if attempt == 0 && (ratio > 1.25 || ratio < 0.8) { cellScale = 1 / ratio } else { break }
         }
         guard var (solid, grid, fragments, mmPerCell) = built else { return nil }
@@ -133,8 +140,24 @@ public enum PrintPreparation {
         lap("surface (\(mesh.triangles.count) triangles)")
         mesh.taubin(iterations: opt.smoothingIterations)
         lap("smoothing")
-        if opt.maxTriangles > 0 { Decimation.run(&mesh, targetTriangles: opt.maxTriangles) }
+        let haze = opt.edgeAwareSmoothing > 0 || opt.confidenceSmoothing > 0
+            ? MeshExtraction.hazeWeights(cloud, grid: grid, at: mesh.positions, minimumOpacity: opt.minimumOpacity) : []
+        if opt.confidenceSmoothing > 0 {
+            TriangleMesh.taubin(&mesh.positions, edges: mesh.triangles.flatMap { [($0.x, $0.y), ($0.y, $0.z), ($0.z, $0.x)] },
+                                iterations: opt.confidenceSmoothing, mu: MeshExtractionOptions.hazeMu, weights: haze)
+            lap(String(format: "haze smoothing (mean weight %.3f, %d vertices above 0.9)", haze.reduce(0, +) / Double(haze.count), haze.count { $0 > 0.9 }))
+        }
+        if opt.edgeAwareSmoothing > 0 {
+            EdgeAwareSmoothing.run(&mesh.positions, faces: mesh.triangles.map { SIMD4($0, -1) }, iterations: opt.edgeAwareSmoothing,
+                               weights: haze.map { 1 - $0 })
+            lap("edge-aware smoothing")
+        }
+        if opt.maxTriangles > 0 {
+            Decimation.run(&mesh, targetTriangles: opt.maxTriangles, options: .init(minQuality: 0.1, passes: 4))
+        }
         lap("decimation")
+        mesh.untangle()
+        lap("untangling")
         // cells → millimetres, z up, on the bed, centred
         var lo = SIMD3<Double>(repeating: .greatestFiniteMagnitude), hi = -lo
         for p in mesh.positions { lo = simd_min(lo, p); hi = simd_max(hi, p) }

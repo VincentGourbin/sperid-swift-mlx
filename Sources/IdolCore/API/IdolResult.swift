@@ -18,6 +18,24 @@ public struct IdolResult: Sendable {
     public let seed: UInt64
     /// Seconds per stage: preprocess, encode, denoise, decode.
     public let timings: [String: Double]
+    /// How a second generation, from a picture of the back, was fused in (`fused(withBack:)`); nil: one picture.
+    public internal(set) var fusion: SplatFusionReport?
+
+    init(cloud: GaussianCloud, preprocessed: RGBAImage, camera: CameraPose, settings: IdolSettings, seed: UInt64, timings: [String: Double]) {
+        self.cloud = cloud; self.preprocessed = preprocessed; self.camera = camera
+        self.settings = settings; self.seed = seed; self.timings = timings
+    }
+
+    /// This object with the back of `back`, a generation from a picture of the same object taken from behind (half
+    /// a turn, same framing): real volume on both sides, in the splat and in every mesh made from it. When the two
+    /// do not match (`fusion.isReliable` false, or nil: nothing to compare), the splat stays this one.
+    public func fused(withBack back: IdolResult) -> IdolResult {
+        guard let f = SplatFusion.fuse(front: cloud, camera: camera, back: back.cloud, backCamera: back.camera) else { return self }
+        var out = IdolResult(cloud: f.report.isReliable ? f.cloud : cloud, preprocessed: preprocessed, camera: camera,
+                             settings: settings, seed: seed, timings: timings.merging(back.timings, uniquingKeysWith: +))
+        out.fusion = f.report
+        return out
+    }
 
     /// Standard 3DGS binary PLY (what SuperSplat, Blender 5.3, the SDK read).
     public func plyData() -> Data { PLYWriter.data(cloud) }
@@ -27,12 +45,28 @@ public struct IdolResult: Sendable {
     public func mesh(options: MeshExtractionOptions = .init()) -> SplatMesh { MeshExtraction.extract(cloud, options: options) }
     /// Textured mesh for AR Quick Look, RealityKit, Reality Composer (passes `usdchecker --arkit`): ~20k triangles
     /// with baked colour and normal maps (`ARMeshOptions`); `lowPoly: nil` writes the dense mesh (before G-7).
-    public func writeUSDZ(to url: URL, options: MeshExtractionOptions = .init(), lowPoly: ARMeshOptions? = .init()) throws {
-        if let lowPoly { try ARMesh.writeUSDZ(cloud, to: url, extraction: options, options: lowPoly) }
-        else { try USDZWriter.write(mesh(options: options), to: url) }
+    /// `backView`: a picture of the object's back (same framing, plain background or transparent — e.g. an image
+    /// model asked to turn `preprocessed` half a turn) colours what the model only guessed; returns how well it
+    /// matched (`BackViewReport.isReliable`). Colour only: the shape of the back stays the model's.
+    @discardableResult
+    public func writeUSDZ(to url: URL, options: MeshExtractionOptions = .init(), lowPoly: ARMeshOptions? = .init(),
+                          backView: RGBAImage? = nil) throws -> BackViewReport? {
+        let back = backView.map { backViewInput($0) }
+        if let lowPoly { return try ARMesh.writeUSDZ(cloud, to: url, extraction: options, options: lowPoly, backView: back) }
+        let dense = try ARMesh.dense(cloud, extraction: options, backView: back)
+        try USDZWriter.write(dense.mesh, to: url)
+        return dense.report
     }
-    /// Mesh with vertex colours for Blender, three.js, Unity.
-    public func writeGLB(to url: URL, options: MeshExtractionOptions = .init()) throws { try GLBWriter.write(mesh(options: options), to: url) }
+    /// Mesh with vertex colours for Blender, three.js, Unity (`backView`: as `writeUSDZ`).
+    @discardableResult
+    public func writeGLB(to url: URL, options: MeshExtractionOptions = .init(), backView: RGBAImage? = nil) throws -> BackViewReport? {
+        let dense = try ARMesh.dense(cloud, extraction: options, backView: backView.map { backViewInput($0) })
+        try GLBWriter.write(dense.mesh, to: url)
+        return dense.report
+    }
+
+    /// The back view with this generation's camera and input picture.
+    public func backViewInput(_ image: RGBAImage) -> BackView { BackView(image: image, camera: camera, input: preprocessed) }
 
     /// A closed, solid, single-piece mesh in millimetres for a 3D printer (see `PrintOptions`), or nil when no
     /// matter survives the clean-up. Check `report.isPrintable`.

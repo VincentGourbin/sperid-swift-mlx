@@ -19,29 +19,117 @@ public enum QuadRemesh {
     }
 
     public static func remesh(_ dense: PolyMesh, options: Options = .init()) -> PolyMesh {
-        var base = LowPoly.decimate(dense, targetTriangles: max(64, options.quads / 2))
+        // a base without a crossing or folded face makes every later step safe; a slightly different size often finds one
+        var base = PolyMesh(), fewest = Int.max
+        for size in [1, 1.05, 0.95, 1.1] {
+            let m = LowPoly.decimate(dense, targetTriangles: max(64, Int(Double(options.quads) / 2 * size)))
+            let d = MeshRepair.defects(m.positions, m.triangulated().triangles)
+            if d.crossing + d.folded < fewest { base = m; fewest = d.crossing + d.folded }
+            if fewest == 0 { break }
+        }
         base.computeNormals()
         let field = orientationField(base)
         let paired = pairTriangles(base, field: field)
+        // before the split, which keeps every valence and adds only regular vertices. An edge turned across a thin
+        // part can make faces cross: there, the pairs stay as they were (the split of `paired` is `base` itself).
         var quads = split(paired)
+        // defects the decimation could not avoid: every step below only answers for the ones it adds
+        let inherited = MeshRepair.defects(quads.positions, quads.triangulated().triangles).vertices
+        var locked = Set<Int32>()
+        for _ in 0..<12 {
+            var regular = paired
+            regularize(&regular, locked: locked)
+            let candidate = split(regular)
+            let bad = MeshRepair.defects(candidate.positions, candidate.triangulated().triangles).vertices.subtracting(inherited)
+            if bad.isEmpty { quads = candidate; break }
+            // split vertices → the corners of the faces they belong to
+            for (f, q) in candidate.faces.enumerated() where (0..<4).contains(where: { bad.contains(q[$0]) }) {
+                locked.insert(candidate.faces[f].x)
+            }
+        }
         let bvh = dense.bvh()
         // every move that makes faces cross is undone for the vertices of those faces (thin parts: a projection can
         // land on the far side, a relaxation can push through)
         var safe = quads.positions
+        let tris = quads.triangulated().triangles, neighbours = MeshRepair.neighbours(quads.faces, count: quads.positions.count)
         func step(_ body: (inout PolyMesh) -> Void) {
             body(&quads)
-            for _ in 0..<4 {
-                let tris = quads.triangulated().triangles
-                let pairs = MeshAudit.selfIntersectingPairs(quads.positions, tris)
-                if pairs.isEmpty { break }
-                for (i, j) in pairs { for t in [tris[i], tris[j]] { for v in [t.x, t.y, t.z] { quads.positions[Int(v)] = safe[Int(v)] } } }
+            for round in 0..<8 {
+                var zone = MeshRepair.defects(quads.positions, tris).vertices.subtracting(inherited)
+                if zone.isEmpty { safe = quads.positions; return }
+                for _ in 0..<(round / 2) { for v in zone { zone.formUnion(neighbours[Int(v)]) } }
+                for v in zone { quads.positions[Int(v)] = safe[Int(v)] }
             }
-            safe = quads.positions
+            quads.positions = safe
         }
         step { project(&$0, on: bvh) }
         for _ in 0..<options.relaxIterations { step { relax(&$0) }; step { project(&$0, on: bvh) } }
         quads.computeNormals()
+        quads.untangle()
         return quads
+    }
+
+    // MARK: - regular valences
+
+    /// Turns the edge between two quads (a hexagon has three ways to be cut in two) wherever that brings vertices
+    /// closer to four edges, without a fold, a double edge or a vertex under three edges.
+    static func regularize(_ m: inout PolyMesh, locked: Set<Int32> = [], passes: Int = 6) {
+        func key(_ a: Int32, _ b: Int32) -> UInt64 { UInt64(UInt32(min(a, b))) << 32 | UInt64(UInt32(max(a, b))) }
+        for _ in 0..<passes {
+            var edges: [UInt64: SIMD2<Int32>] = [:]
+            edges.reserveCapacity(2 * m.faces.count)
+            var valence = [Int](repeating: 0, count: m.positions.count)
+            for (f, q) in m.faces.enumerated() { let n = PolyMesh.corners(q); for k in 0..<n {
+                let e = key(q[k], q[(k + 1) % n])
+                if let o = edges[e] { edges[e] = SIMD2(o.x, Int32(f)) } else {
+                    edges[e] = SIMD2(Int32(f), -1); valence[Int(q[k])] += 1; valence[Int(q[(k + 1) % n])] += 1
+                }
+            } }
+            // irregular vertices first, then how far off they are
+            func foldedOnShortDiagonal(_ q: SIMD4<Int32>) -> SIMD4<Int32> {     // see `split`: the fold is 1-3
+                let p = (0..<4).map { m.positions[Int(q[$0])] }
+                return simd_distance(p[1], p[3]) <= simd_distance(p[0], p[2]) ? q : SIMD4(q.y, q.z, q.w, q.x)
+            }
+            func off(_ v: Int32, _ d: Int) -> Int { let x = valence[Int(v)] + d - 4; return x == 0 ? 0 : 4 + x * x }
+            var touched = [Bool](repeating: false, count: m.faces.count)
+            var turned = 0
+            for (e, fs) in edges.sorted(by: { $0.key < $1.key }) where fs.y >= 0 && !touched[Int(fs.x)] && !touched[Int(fs.y)] {
+                let a = Int32(e >> 32), b = Int32(e & 0xffff_ffff)
+                let q0 = m.faces[Int(fs.x)], q1 = m.faces[Int(fs.y)]
+                guard q0.w >= 0, q1.w >= 0 else { continue }
+                // hexagon h0…h5, counter-clockwise: the shared edge is h0-h3
+                func after(_ q: SIMD4<Int32>) -> (Int32, Int32, Int32, Int32)? {
+                    for k in 0..<4 {
+                        let u = q[k], v = q[(k + 1) % 4]
+                        if (u == a && v == b) || (u == b && v == a) { return (u, v, q[(k + 2) % 4], q[(k + 3) % 4]) }
+                    }
+                    return nil
+                }
+                guard let s0 = after(q0), let s1 = after(q1), s0.0 == s1.1, s0.1 == s1.0 else { continue }
+                let h = [s0.1, s0.2, s0.3, s0.0, s1.2, s1.3]
+                guard Set(h).count == 6, locked.isDisjoint(with: h), valence[Int(h[0])] > 3, valence[Int(h[3])] > 3 else { continue }
+                var best: (gain: Int, u: Int)?
+                for u in [1, 2] {
+                    let before = off(h[0], 0) + off(h[3], 0) + off(h[u], 0) + off(h[u + 3], 0)
+                    let after = off(h[0], -1) + off(h[3], -1) + off(h[u], 1) + off(h[u + 3], 1)
+                    guard before > after, edges[key(h[u], h[u + 3])] == nil, before - after > best?.gain ?? 0 else { continue }
+                    best = (before - after, u)
+                }
+                guard let u = best?.u else { continue }
+                let n0 = SIMD4(h[u], h[u + 1], h[u + 2], h[u + 3]), n1 = SIMD4(h[u + 3], h[(u + 4) % 6], h[(u + 5) % 6], h[u])
+                func area(_ q: SIMD4<Int32>) -> SIMD3<Float> {
+                    simd_cross(m.positions[Int(q.z)] - m.positions[Int(q.x)], m.positions[Int(q.w)] - m.positions[Int(q.y)])
+                }
+                let up = simd_normalize(area(q0) + area(q1))
+                guard simd_dot(simd_normalize(area(n0)), up) > 0.7, simd_dot(simd_normalize(area(n1)), up) > 0.7 else { continue }
+                m.faces[Int(fs.x)] = foldedOnShortDiagonal(n0); m.faces[Int(fs.y)] = foldedOnShortDiagonal(n1)
+                touched[Int(fs.x)] = true; touched[Int(fs.y)] = true
+                valence[Int(h[0])] -= 1; valence[Int(h[3])] -= 1; valence[Int(h[u])] += 1; valence[Int(h[u + 3])] += 1
+                edges[key(h[u], h[u + 3])] = fs         // no second turn may create the same edge
+                turned += 1
+            }
+            if turned == 0 { break }
+        }
     }
 
     // MARK: - 4-RoSy field
@@ -160,7 +248,8 @@ public enum QuadRemesh {
 
     // MARK: - split, project, relax
 
-    /// Every face into quads: corner, edge midpoint, centre, edge midpoint.
+    /// Every face into quads: corner, edge midpoint, centre, edge midpoint. A quad's centre lies on its 1-3 diagonal
+    /// (the edge its two triangles shared), so the split of a paired mesh is the triangle surface itself.
     static func split(_ m: PolyMesh) -> PolyMesh {
         var out = PolyMesh()
         out.positions = m.positions
@@ -174,9 +263,8 @@ public enum QuadRemesh {
         }
         for q in m.faces {
             let n = PolyMesh.corners(q)
-            var c = SIMD3<Float>.zero
-            for k in 0..<n { c += m.positions[Int(q[k])] }
-            out.positions.append(c / Float(n))
+            let p = (0..<n).map { m.positions[Int(q[$0])] }
+            out.positions.append(n == 4 ? (p[1] + p[3]) / 2 : (p[0] + p[1] + p[2]) / 3)
             let centre = Int32(out.positions.count - 1)
             for k in 0..<n {
                 let prev = q[(k + n - 1) % n], cur = q[k], next = q[(k + 1) % n]

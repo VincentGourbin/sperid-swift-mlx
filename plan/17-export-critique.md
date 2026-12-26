@@ -37,7 +37,7 @@ lourdes sont listées en 17.3.
 | T-8.4 | **Couleurs par sommet vues de l'extérieur** (GLB dense, OBJ, `--lowpoly 0`) : même composition que T-8.1. | Luminance du dos du GLB comme T-8.1. |
 | T-8.5 | **Matériau** : `--roughness r` (défaut 1, mat comme avant) pour les objets émaillés ou vernis. | `usdchecker --arkit`. |
 | T-8.7 | **Vue de dos reprojetée** (`--back-view`, `ViewProjection`) : une image du dos (générée en image-to-image depuis l'image d'entrée) est recalée sur la silhouette du maillage vu de la caméra d'entrée tournée d'un demi-tour (caméra d'abord affinée sur l'image d'entrée : Idol se trompe de ~7° en lacet), sa teinte est alignée sur les zones vues, ses reflets écrêtés, puis elle est mélangée là où le splat n'est que brume ; le relief deviné y est aplani dans la carte de normales. | Recouvrement des silhouettes ≥ 0,8 ; face inchangée ; sans `--back-view`, sorties identiques au bit près. |
-| T-8.8 | **En cours** : vue de dos dans l'API (`IdolResult`) et idol-studio, puis forme du dos retaillée par la silhouette (la queue de la chouette est peinte, pas sculptée). | IoU silhouette ≥ 0,96 ; face inchangée ; sans vue, sorties identiques au bit près. |
+| T-8.8 | **En cours** : vue de dos dans l'API (`IdolResult`, `BackView`) et idol-studio — **fait** ; forme : la silhouette du dos ne contient pas la queue (elle est devant le corps, le long de l'axe de visée), il faut une vue de profil ou le relief de l'image. | IoU silhouette ≥ 0,96 ; face inchangée ; sans vue, sorties identiques au bit près. |
 | T-8.6 | Galerie et défauts : rendu RealityKit avant/après sur 5 objets, `slicer-judge` inchangé, tests verts. ⛔ G-8 | Vincent. |
 
 Défauts : T-8.1 à T-8.4 deviennent le comportement par défaut (demande de Vincent : « lance les corrections ») ;
@@ -48,6 +48,8 @@ l'ancien reste accessible (`--haze-smoothing 0` / `MeshExtractionOptions.confide
 - **Vue du dos générée puis reprojetée** : faite en T-8.7 pour la couleur. Restent : les flancs (vues à ±90°), et la
   forme (la silhouette du dos pourrait retailler le maillage). Mesure sur la chouette : une demande vague (« vue de
   dos ») donne une face déguisée ; une demande qui décrit le dos attendu donne un dos cohérent (6 min, Klein 9B).
+- **Forme du dos** : faite en T-8.8 (2026-12-26), par une seconde génération depuis l'image de dos, fusionnée à la première
+  (`SplatFusion`), et non par retaille de la silhouette, qui ne voit pas ce qui dépasse le long de l'axe de visée.
 - **Délumination de l'entrée** avant Idol : un modèle d'édition retire ombres et reflets, qui sinon se cuisent dans
   les couleurs. Se fait en amont (Fluxforge sait rééclairer), sans toucher au portage.
 - **Ré-peinture des texels peu fiables** (diffusion depuis les texels fiables, ou modèle d'inpainting sur l'atlas).
