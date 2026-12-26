@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.5.0 — 2026-12-26
 
 - **`SplatView` opens on the right side, framed, in the right colours** (reported by Fluxforge Studio). New optional `camera:` (`IdolResult.camera`, or a saved `_camera.json`): the first view faces the side of the input image; without it, a three-quarter front view instead of the profile. The object spans 85 % of the frame in the tighter direction, whatever the view's aspect. RealityView's default tone mapping darkened the splat: now flat, the colours match `SplatRenderer`'s picture. Scroll and pinch zoom, drag turns the object around its own centre (macOS, iOS). `SplatView(cloud:id:)` still compiles; visionOS is unchanged.
 - **Back view in the API and Idol Studio.** `IdolResult.writeUSDZ` / `writeGLB(…backView:)` take a picture of the back and use the result's camera and input picture; they return a `BackViewReport` (silhouette overlap, refined camera). For any splat: `BackView` + `ARMesh.writeUSDZ(…backView:)` / `ARMesh.dense`. Idol Studio: Export ▸ Back view picture… (needs the camera: a generation, or a .ply with its `_camera.json`). Colour only.

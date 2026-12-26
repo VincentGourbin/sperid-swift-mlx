@@ -15,9 +15,9 @@ fi
 status=$?
 if [ "$status" -eq 0 ] && grep -q "TEST SUCCEEDED\|✔ Test run" .local-runs/tests.log; then
   n=$(grep -o "Test run with [0-9]* test" .local-runs/tests.log | tail -1 | grep -o "[0-9]*")
-  # Ne compter que les tests sautés par swift-testing (↷) ou XCTest, pas les lignes
+  # Ne compter que les tests sautés par swift-testing (↷, ou ➜ selon la version) ou XCTest, pas les lignes
   # de log d'xcodebuild du type « Metadata extraction skipped ».
-  skipped=$(grep -c "↷ Test \|Test Case .* skipped" .local-runs/tests.log || true)
+  skipped=$(grep -c "[↷➜] Test .* skipped\|Test Case .* skipped" .local-runs/tests.log || true)
   # A filter that matches nothing still "succeeds" with no test run: never report that as green.
   if [ -z "${n:-}" ] || [ "${n}" -eq 0 ]; then
     echo "TESTS FAILED — aucun test exécuté (filtre « ${1:-} » sans correspondance ?) — journal : .local-runs/tests.log"

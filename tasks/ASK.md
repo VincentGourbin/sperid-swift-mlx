@@ -60,3 +60,6 @@ Gabarit dans `AGENTS.md` §6. Une réponse est datée et recopiée sous la quest
 - La forme par défaut de tous les exports change ; une seconde image donne un dos en volume.
 - À regarder : `.local-runs/mesh/g9/avant-apres.png` (STL 0.4.0 / maintenant), `.local-runs/mesh/g9/chouette-fusion.png`, et `owl.usdz` / `owl.stl` à côté.
 - Options : A) garder ; B) garder sauf une partie (dire laquelle) ; C) essayer d'abord la fusion sur d'autres objets.
+
+### Réponse de Vincent — 2026-12-26
+- G-9 : **A** (« ok c'est pas mal ») → version 0.5.0 préparée, non publiée.

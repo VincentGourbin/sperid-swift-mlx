@@ -220,7 +220,7 @@ Une entrée par fiche, en fin de fichier (gabarit dans `AGENTS.md` §6).
 - Validation : USDZ chouette identique au bit près ; caméra identique opaque/alpha ; TESTS OK (91 tests, 0 skippés)
 - Limites connues : étape 3 : la silhouette du dos ne contient pas la queue → vue de profil nécessaire
 
-## T-8.8 — Maillages propres et forme du dos — 2026-12-26 — en attente de G-9
+## T-8.8 — Maillages propres et forme du dos — 2026-12-26 — G-9 levée (étape 4 à finir)
 - Fait : HazeField.calmed, EdgeAwareSmoothing, MeshRepair, grille du STL sur le plus grand côté, décimation en deux temps, quads régularisés ; SplatFusion dans l'API, la CLI et idol-studio
-- Validation : `BUILD OK` (idol, idol-studio) ; 99 tests verts (3 groupes) ; banc de 8 objets : 0 auto-intersection, 0 face dégénérée ; génération réelle face + dos de la chouette (recouvrement 0,85)
+- Validation : `BUILD OK` (idol, idol-studio) ; 82 tests verts, 17 sautés (vrais poids : fixtures `parity/` absentes de la machine ; code des réseaux inchangé depuis 0.4.0) ; banc de 8 objets : 0 auto-intersection, 0 face dégénérée ; génération réelle face + dos de la chouette par la CLI et par `IdolEngine.generate(_:back:)` (recouvrement 0,85)
 - Limites connues : fusion essayée sur un seul objet réel ; bouton du Studio compilé, non essayé à la main ; genre restant 11-20 (dragon, sac, robot) ; nuance visible au raccord

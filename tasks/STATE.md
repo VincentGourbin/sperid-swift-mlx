@@ -37,3 +37,4 @@ fiche T-8.7 · validée · 2026-12-05
 fiche T-8.8 · validée · 2026-12-13
 fiche T-8.8 · validée · 2026-12-13
 fiche T-8.8 · en cours · 2026-12-26 — GATE G-9 posée
+G-9 levée le 2026-12-26 ; 0.5.0 préparée, non publiée. T-8.8 : reste à essayer la fusion sur deux autres objets réels
