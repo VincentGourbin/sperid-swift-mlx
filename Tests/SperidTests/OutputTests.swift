@@ -2,6 +2,7 @@
 // Copyright 2026 Vincent Gourbin
 
 import Foundation
+import simd
 import Testing
 @testable import IdolCore
 
@@ -66,5 +67,56 @@ struct PLYRoundTripTests {
                        (cloud.rotation, back.rotation), (cloud.opacity, back.opacity)] {
             #expect(zip(a, b).allSatisfy { abs($0 - $1) < 1e-5 * max(1, abs($0)) })
         }
+    }
+}
+
+@Suite("ViewerCamera")
+struct ViewerCameraTests {
+    /// A 0.4 × 0.8 × 0.2 box (z-up), off centre, with a few stray haze Gaussians far away.
+    static func box() -> GaussianCloud {
+        var xyz: [Float] = [], opacity: [Float] = []
+        for x in 0...10 { for y in 0...10 { for z in 0...10 {
+            xyz += [Float(x) * 0.04, Float(y) * 0.02 - 0.3, Float(z) * 0.08 - 0.4]
+            opacity.append(0.9)
+        } } }
+        for _ in 0..<50 { xyz += [3, 3, 3]; opacity.append(0.02) }
+        let n = opacity.count
+        return GaussianCloud(xyz: xyz, featuresDC: .init(repeating: 0, count: 3 * n), scaling: .init(repeating: 0.01, count: 3 * n),
+                             rotation: (0..<n).flatMap { _ in [Float(1), 0, 0, 0] }, opacity: opacity)
+    }
+
+    @Test func viewerOpensOnTheInputSide() {
+        // yaw 90°: the camera stands on the object's +x; pitch looks from above (y-up)
+        let front = OrbitCamera(CameraPose(yaw: .pi / 2, pitch: 0, radius: 2, fov: 40)).direction
+        #expect(simd_distance(front, SIMD3(1, 0, 0)) < 1e-5)
+        #expect(OrbitCamera(CameraPose(yaw: 1, pitch: 0.5, radius: 2, fov: 40)).direction.y > 0.4)
+        // straight above would leave "up" undefined
+        #expect(OrbitCamera(CameraPose(yaw: 0, pitch: .pi / 2, radius: 2, fov: 40)).pitch < .pi / 2 - 0.05)
+    }
+
+    @Test(arguments: [Float(1), 0.4, 2.5]) func viewerFramesTheObject(aspect: Float) {
+        let framing = SplatFraming(Self.box())
+        #expect(simd_distance(framing.center, SIMD3(0.2, 0, 0.2)) < 0.01)      // the haze is ignored
+        let d = OrbitCamera(CameraPose(yaw: 1.1, pitch: 0.3, radius: 1000, fov: 0.1)).direction
+        let distance = framing.distance(direction: d, aspect: aspect)
+        let right = normalize(cross(SIMD3(0, 1, 0), d)), up = cross(d, right)
+        let t = tan(OrbitCamera.fieldOfView * .pi / 360)
+        let extents = framing.points.map { p in
+            max(abs(dot(p, up)), abs(dot(p, right)) / aspect) / (distance - dot(p, d)) / t
+        }
+        #expect(extents.max()! > 0.84 && extents.max()! < 1)        // whole object in the frame
+        #expect(extents.count { $0 > OrbitCamera.fill + 1e-3 } <= extents.count / 200)      // but the trimmed tail
+    }
+
+    @Test func viewerDragAndZoomStayInRange() {
+        var camera = OrbitCamera(CameraPose(yaw: .pi / 2, pitch: 0, radius: 2, fov: 40))
+        camera.drag(x: 10, y: 0)
+        #expect(camera.direction.z > 0)         // camera to its left: the object follows the pointer to the right
+        camera.drag(x: 0, y: 10_000)
+        #expect(camera.direction.y > 0.9 && camera.pitch < .pi / 2)
+        camera.magnify(by: 1.5)
+        #expect(camera.zoom == 1.5)
+        camera.magnify(by: 1000); camera.magnify(by: 0); camera.magnify(by: .nan)
+        #expect(camera.zoom == 4)
     }
 }

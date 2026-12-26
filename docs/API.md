@@ -108,7 +108,7 @@ above 1 % of the largest, and colours the vertices from the Gaussians that make 
 ```swift
 import IdolUI
 
-SplatView(cloud: result.cloud, id: generation)              // RealityView + orbit controls
+SplatView(cloud: result.cloud, id: generation, camera: result.camera)   // camera: optional (else three-quarter front)
 let entity = try SplatEntity.make(result.cloud)             // add to your own RealityKit scene (upright, y-up)
 try await SplatRenderer.render(result.cloud, to: png, inputCamera: result.camera)   // 4 views, offscreen
 ```

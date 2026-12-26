@@ -60,7 +60,7 @@ try result.writeSTL(to: folder.appending(path: "object.stl"))     // 3D printer:
 
 ```swift
 import IdolUI
-SplatView(cloud: result.cloud, id: generation)        // SwiftUI, RealityKit 27 Gaussian splats, orbit controls
+SplatView(cloud: result.cloud, id: generation, camera: result.camera)   // SwiftUI, RealityKit 27 Gaussian splats, orbit controls
 ```
 
 `IdolSettings.turbo` (default: 5 guidance-free steps) and `IdolSettings.quality` (50 steps, guidance 3) are the two presets; every Space setting is there (`mode`, `seed`, `steps`, `guidance`, `timeShift`, `gaussians`). Full reference: [docs/API.md](docs/API.md).

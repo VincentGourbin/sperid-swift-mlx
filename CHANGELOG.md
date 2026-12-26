@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- **`SplatView` opens on the right side, framed, in the right colours** (reported by Fluxforge Studio). New optional `camera:` (`IdolResult.camera`, or a saved `_camera.json`): the first view faces the side of the input image; without it, a three-quarter front view instead of the profile. The object spans 85 % of the frame in the tighter direction, whatever the view's aspect. RealityView's default tone mapping darkened the splat: now flat, the colours match `SplatRenderer`'s picture. Scroll and pinch zoom, drag turns the object around its own centre (macOS, iOS). `SplatView(cloud:id:)` still compiles; visionOS is unchanged.
+
 ## 0.4.0 — 2026-12-13
 
 - **mlx-swift `0.31.6..<0.34.0`**: host apps can move to mlx-swift 0.33 (0.33.0 and 0.33.1); `Package.resolved` follows 0.33.0, where the real-weight suite was run (see the note below on the 50-step trajectory).
