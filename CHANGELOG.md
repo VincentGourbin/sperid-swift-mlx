@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.5.1 — 2026-12-27
+
+- **The FLUX.2 VAE comes from an Apache-2.0 repository** (requested by Fluxforge Studio): `IdolWeights.flux2VAE` is now `black-forest-labs/FLUX.2-small-decoder`, ungated, instead of `FLUX.2-dev` (FLUX Non-Commercial License). The encoder tensors Idol reads are identical bit for bit, so outputs do not change. DINOv3 is the only gated file left. An existing installation downloads one 250 MB file; the old `black-forest-labs/FLUX.2-dev/vae` is no longer read and can be deleted if nothing else uses it.
+
 ## 0.5.0 — 2026-12-26
 
 - **`SplatView` opens on the right side, framed, in the right colours** (reported by Fluxforge Studio). New optional `camera:` (`IdolResult.camera`, or a saved `_camera.json`): the first view faces the side of the input image; without it, a three-quarter front view instead of the profile. The object spans 85 % of the frame in the tighter direction, whatever the view's aspect. RealityView's default tone mapping darkened the splat: now flat, the colours match `SplatRenderer`'s picture. Scroll and pinch zoom, drag turns the object around its own centre (macOS, iOS). `SplatView(cloud:id:)` still compiles; visionOS is unchanged.

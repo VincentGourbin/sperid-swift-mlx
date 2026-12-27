@@ -33,7 +33,7 @@ Measured on an M3 Max 96 GB (in session, see [benchmarks](docs/knowledge/benchma
 
 ```swift
 // Package.swift
-.package(url: "https://github.com/VincentGourbin/sperid-swift-mlx", from: "0.5.0"),
+.package(url: "https://github.com/VincentGourbin/sperid-swift-mlx", from: "0.5.1"),
 // target dependencies: .product(name: "IdolCore", package: "sperid-swift-mlx"),
 //                      .product(name: "IdolUI", package: "sperid-swift-mlx")   // RealityKit view (macOS / iOS 27)
 ```
@@ -41,7 +41,7 @@ Measured on an M3 Max 96 GB (in session, see [benchmarks](docs/knowledge/benchma
 ```swift
 import IdolCore
 
-// 1. weights (≈ 7.5 GB, once). DINOv3 and FLUX.2-dev are gated: accept their terms on huggingface.co,
+// 1. weights (≈ 7.5 GB, once). DINOv3 is gated: accept its terms on huggingface.co,
 //    then `hf auth login` (or HF_TOKEN) — the token is picked up automatically.
 if !IdolModels.status().isComplete { try await IdolModels.download { print($0.file, $0.writtenBytes) } }
 
@@ -70,7 +70,7 @@ SplatView(cloud: result.cloud, id: generation, camera: result.camera)   // Swift
 ```bash
 Scripts/check-build.sh                       # Release build (xcodebuild: MLX needs its metallib)
 B=.xcodebuild/Build/Products/Release
-$B/idol download                             # weights; gated encoders need `hf auth login`
+$B/idol download                             # weights; DINOv3 is gated: `hf auth login`
 $B/idol generate --turbo --image photo.jpg --mode real --out outputs --usdz --glb
 $B/idol generate --turbo --image front.png --back back.png --out outputs --stl   # two pictures: real volume at the back
 $B/idol export --ply outputs/photo.ply --usdz photo.usdz      # mesh from any 3DGS .ply
@@ -102,4 +102,4 @@ The port's engineering record — plan, decisions, pitfalls (Swift's `Float.pi` 
 ## Licences
 
 - **Code**: MIT ([LICENSE](LICENSE)). It follows Apache-2.0 and MIT reference implementations (idol-sdk, transformers, diffusers, BiRefNet, Swin): [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
-- **Weights**, never in this repository: Idol and Idol Turbo — Apache-2.0 (Speri Labs); DINOv3 ViT-H+/16 — Meta's DINOv3 licence (gated); FLUX.2 VAE — taken from `black-forest-labs/FLUX.2-dev`, FLUX Non-Commercial License (gated). Read those terms before any commercial use.
+- **Weights**, never in this repository: Idol and Idol Turbo — Apache-2.0 (Speri Labs); DINOv3 ViT-H+/16 — Meta's DINOv3 licence (gated); FLUX.2 VAE — Apache-2.0 (Black Forest Labs, `FLUX.2-small-decoder`). Read Meta's terms before any commercial use.

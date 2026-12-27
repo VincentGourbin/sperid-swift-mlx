@@ -38,3 +38,4 @@ fiche T-8.8 · validée · 2026-12-13
 fiche T-8.8 · validée · 2026-12-13
 fiche T-8.8 · en cours · 2026-12-26 — GATE G-9 posée
 G-9 levée le 2026-12-26 ; 0.5.0 préparée, non publiée. T-8.8 : reste à essayer la fusion sur deux autres objets réels
+VAE FLUX.2 sous Apache-2.0 (demande n° 5 de Fluxforge Studio) : validé le 2026-12-27 ; 0.5.1 préparée, non publiée
