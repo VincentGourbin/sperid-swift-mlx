@@ -11,7 +11,7 @@ public struct HubFile: Sendable, Equatable, Hashable {
     public let path: String
     public let size: Int64
     public let sha256: String?
-    /// The repository needs accepted terms (DINOv3, FLUX.2-dev): downloads need `HF_TOKEN`.
+    /// The repository needs accepted terms (DINOv3): downloads need `HF_TOKEN`.
     public let gated: Bool
 
     public init(repoID: String, revision: String, path: String, size: Int64, sha256: String?, gated: Bool = false) {

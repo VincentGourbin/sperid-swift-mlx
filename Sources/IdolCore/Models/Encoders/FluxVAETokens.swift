@@ -27,16 +27,20 @@ public final class FluxVAEEncoder: Module {
         super.init()
     }
 
-    /// Loads the diffusers `vae/diffusion_pytorch_model.safetensors` (encoder half, `quant_conv`, `bn`):
+    /// Loads the encoder half, `quant_conv` and `bn` of a FLUX.2 VAE file, in BFL's layout (the pinned
+    /// `FLUX.2-small-decoder`) or diffusers' (`FLUX.2-dev/vae`):
     /// conv weights [O, I, kh, kw] → [O, kh, kw, I]; the decoder keys are skipped; `computeDType` for
     /// the network (the reference: bf16), BN statistics kept fp32.
     public static func load(url: URL, computeDType: DType = .float32) throws -> FluxVAEEncoder {
         let model = FluxVAEEncoder(computeDType: computeDType)
         var selected: [String: MLXArray] = [:]
-        for (key, value) in try loadArrays(url: url) {
+        for (name, value) in try loadArrays(url: url) {
+            let key = FluxVAEKeys.diffusers(name)
             guard key.hasPrefix("encoder.") || key.hasPrefix("quant_conv.") || key.hasPrefix("bn.running") else { continue }
             var v = value
-            if v.ndim == 4 { v = v.transposed(0, 2, 3, 1) }
+            if v.ndim == 4 && key.contains(".attentions.") {  // BFL stores the attention projections as 1×1 convs
+                v = v.reshaped(v.dim(0), v.dim(1))
+            } else if v.ndim == 4 { v = v.transposed(0, 2, 3, 1) }
             // network in computeDType; norm affine parameters and the BN statistics stay fp32
             if !key.hasPrefix("bn.") && !key.contains("norm") { v = v.asType(computeDType) }
             eval(v)

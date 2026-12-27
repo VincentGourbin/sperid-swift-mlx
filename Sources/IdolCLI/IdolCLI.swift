@@ -36,7 +36,7 @@ struct InfoCommand: ParsableCommand {
             (IdolWeights.birefnet, IdolWeights.birefnetContract),
             (IdolWeights.turboLoRA, IdolWeights.turboLoRAContract),
             (IdolWeights.dinov3Comfy, IdolWeights.dinov3Contract),
-            (IdolWeights.flux2VAEComfy, nil),
+            (IdolWeights.flux2VAE, IdolWeights.flux2VAEContract),
         ]
         for (file, contract) in checks {
             let url = file.localURL(in: root)

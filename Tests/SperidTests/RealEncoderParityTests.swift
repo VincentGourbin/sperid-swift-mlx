@@ -55,3 +55,29 @@ struct RealEncoderParityTests {
         if dtype == .float32 { #expect(rm < 1e-3 && rv < 1e-3 && rt < 1e-3) } else { #expect(rt < 5e-2) }
     }
 }
+
+/// The pinned Apache-2.0 VAE file against the `FLUX.2-dev` one the SDK reads (needs both under the models directory).
+enum VAESourceFixture {
+    static let pinned = IdolWeights.flux2VAE.localURL(in: RealFixtures.root)
+    static let dev = RealFixtures.root.appendingPathComponent("black-forest-labs/FLUX.2-dev/vae/diffusion_pytorch_model.safetensors")
+    static var available: Bool {
+        [pinned, dev].allSatisfy { FileManager.default.fileExists(atPath: $0.path) }
+    }
+}
+
+@Suite("RealVAESource", .serialized, .enabled(if: VAESourceFixture.available))
+struct RealVAESourceTests {
+    @Test func pinnedEncoderEqualsFlux2Dev() throws {
+        let a = try FluxVAEEncoder.load(url: VAESourceFixture.pinned), b = try FluxVAEEncoder.load(url: VAESourceFixture.dev)
+        let reference = Dictionary(uniqueKeysWithValues: b.parameters().flattened())
+        let parameters = a.parameters().flattened()
+        #expect(parameters.count == 110 && reference.count == 110)
+        for (key, value) in parameters {
+            let other = try #require(reference[key])
+            #expect(value.shape == other.shape && arrayEqual(value, other).item(Bool.self), "\(key)")
+        }
+        let pixels = MLXRandom.uniform(low: 0, high: 1, [1, 3, 256, 256], key: MLXRandom.key(1))
+        let noise = MLXRandom.normal([1, 32, 32, 32], key: MLXRandom.key(2))
+        #expect(arrayEqual(a.tokens(pixels, noise: noise), b.tokens(pixels, noise: noise)).item(Bool.self))
+    }
+}

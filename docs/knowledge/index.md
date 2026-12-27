@@ -12,7 +12,7 @@ Mesures reproductibles (état des horloges GPU, écart ±2 %).
 - [Profil M3 Max du pipeline Swift](benchmarks/m3max-profile-2026-11-15.md) — turbo 22 s (débruitage 77 %, GPU 100 %, aucun goulot CPU) ; bloc joint : SDPA 59 % ; fusion rotation+RMSNorm −4 % exacte ; cache 2 Go : pic process 34 → 11 Go ; pic MLX 11 Go = convolution pleine résolution du VAE (im2col).
 
 ## Decisions
-- [Source des poids des encodeurs](decisions/weights-source.md) — DINOv3 gated sans accès au 2026-11-15 ; dépôt officiel recommandé, repack Comfy en repli ; FLUX.2-dev accessible, encodeur aussi présent en local.
+- [Source des poids des encodeurs](decisions/weights-source.md) — DINOv3 gated sans accès au 2026-11-15 ; dépôt officiel recommandé, repack Comfy en repli ; VAE FLUX.2 pris dans `FLUX.2-small-decoder` (Apache-2.0), identique à FLUX.2-dev.
 - [Organisation du paquet](decisions/package-layout.md) — `SperidCore` partagé + `IdolCore` + `idol` ; copie depuis les dépôts frères, pas de dépendance ; octree sur CPU ; bruit injectable.
 - [Formats de sortie](decisions/output-formats.md) — PLY fait (Blender 5.3 l'importe) ; RealityKit 27 rend les splats nativement (vérifié SDK) ; USD 26.03 splats sans Quick Look ; USDZ universel = maillage à extraire.
 - [Profils de référence (prévus)](decisions/reference-profiles.md) — matrice `<bits>bit-fast|lean` + famille `turbo/`, tout « à mesurer ».

@@ -9,7 +9,7 @@ import SperidCore
 struct DownloadCommand: AsyncParsableCommand {
     static let configuration = CommandConfiguration(
         commandName: "download",
-        abstract: "Download the pinned weights: speridlabs/idol, idol-turbo, and the gated DINOv3 and FLUX.2 VAE (hf auth login).")
+        abstract: "Download the pinned weights: speridlabs/idol, idol-turbo, the FLUX.2 VAE, and the gated DINOv3 (hf auth login).")
 
     @Option(help: "Models directory (default: $SPERID_MODELS_DIR, else ~/Library/Caches/models).")
     var modelsDir: String?

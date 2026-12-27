@@ -224,3 +224,8 @@ Une entrée par fiche, en fin de fichier (gabarit dans `AGENTS.md` §6).
 - Fait : HazeField.calmed, EdgeAwareSmoothing, MeshRepair, grille du STL sur le plus grand côté, décimation en deux temps, quads régularisés ; SplatFusion dans l'API, la CLI et idol-studio
 - Validation : `BUILD OK` (idol, idol-studio) ; 82 tests verts, 17 sautés (vrais poids : fixtures `parity/` absentes de la machine ; code des réseaux inchangé depuis 0.4.0) ; banc de 8 objets : 0 auto-intersection, 0 face dégénérée ; génération réelle face + dos de la chouette par la CLI et par `IdolEngine.generate(_:back:)` (recouvrement 0,85)
 - Limites connues : fusion essayée sur un seul objet réel ; bouton du Studio compilé, non essayé à la main ; genre restant 11-20 (dragon, sac, robot) ; nuance visible au raccord
+
+## VAE FLUX.2 sous Apache-2.0 (demande n° 5 de Fluxforge Studio) — 2026-12-27 — validé
+- Fait : `IdolWeights.flux2VAE` = `FLUX.2-small-decoder` (sans gate) ; `FluxVAEKeys` (clés BFL → diffusers) ; contrat du fichier dans `idol info`
+- Validation : 110 tenseurs identiques au bit à `FLUX.2-dev` ; génération turbo du renard avec chaque fichier : même SHA-256 du PLY ; téléchargement sans jeton HF OK ; `BUILD OK` ; `TESTS OK (102 tests, 18 skippés)` sans poids ; RealVAESource 1/1, RealEngine 3/3 sur vrais poids
+- Limites connues : suites de parité Python non relancées (fixtures `parity/` absentes de la machine). RealEngine en debug a dépassé le délai de 900 s (machine chargée) ; relancé avec `SWIFT_OPTIMIZATION_LEVEL=-O` : 223 s

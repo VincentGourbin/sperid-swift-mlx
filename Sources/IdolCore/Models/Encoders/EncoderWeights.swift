@@ -4,13 +4,14 @@
 import Foundation
 import SperidCore
 
-/// The encoders come from the gated official repositories (accepted terms, HF_TOKEN), as the SDK reads them.
+/// DINOv3 comes from Meta's gated repository (accepted terms, HF_TOKEN), the FLUX.2 VAE from Black Forest Labs'
+/// ungated Apache-2.0 one (same encoder values as the `FLUX.2-dev` file the SDK reads).
 /// They are resolved in the models directory first (`<root>/<repo>/<path>`), then in the Hugging Face cache.
 public enum EncoderWeights {
     public static let dinov3Repo = "facebook/dinov3-vith16plus-pretrain-lvd1689m"
-    public static let flux2Repo = "black-forest-labs/FLUX.2-dev"
+    public static let flux2Repo = IdolWeights.flux2VAE.repoID
     public static let dinov3File = "model.safetensors"
-    public static let flux2VAEFile = "vae/diffusion_pytorch_model.safetensors"
+    public static let flux2VAEFile = IdolWeights.flux2VAE.path
 
     public static func locate(repo: String, file: String, modelsDirectory: URL,
                               environment: [String: String] = ProcessInfo.processInfo.environment) -> URL? {
@@ -38,7 +39,7 @@ public enum EncoderWeights {
 
     public static func flux2VAE(modelsDirectory: URL) throws -> URL {
         guard let url = locate(repo: flux2Repo, file: flux2VAEFile, modelsDirectory: modelsDirectory) else {
-            throw SperidError.missingFile("\(flux2Repo)/\(flux2VAEFile) (gated: `hf download \(flux2Repo) --include 'vae/*'`)")
+            throw SperidError.missingFile("\(flux2Repo)/\(flux2VAEFile) (`idol download`, or `hf download \(flux2Repo) \(flux2VAEFile)`)")
         }
         return url
     }

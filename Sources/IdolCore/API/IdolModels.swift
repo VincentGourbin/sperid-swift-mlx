@@ -4,9 +4,9 @@
 import Foundation
 import SperidCore
 
-/// The weights Idol reads: `speridlabs/idol` (Apache-2.0, 3.1 GB), the idol-turbo LoRAs (117 MB), and two gated
-/// encoders — DINOv3 ViT-H+/16 (Meta's DINOv3 licence) and the FLUX.2 VAE (FLUX.2-dev terms). The gated ones need
-/// the terms accepted on huggingface.co and a token (`HF_TOKEN`, or passed here).
+/// The weights Idol reads: `speridlabs/idol` (Apache-2.0, 3.1 GB), the idol-turbo LoRAs (117 MB), and two
+/// encoders — the FLUX.2 VAE (Apache-2.0, 250 MB) and DINOv3 ViT-H+/16 (Meta's DINOv3 licence). DINOv3 alone is
+/// gated: it needs the terms accepted on huggingface.co and a token (`HF_TOKEN`, or passed here).
 public enum IdolModels {
     public struct Status: Sendable {
         /// Files still to download (encoders already in the Hugging Face cache count as present).

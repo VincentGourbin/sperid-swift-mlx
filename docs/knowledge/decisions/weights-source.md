@@ -21,4 +21,11 @@ charger le VAE (voir `package-layout.md`).
 
 **Mise à jour 2026-11-15** : accès accordé ; DINOv3 et `FLUX.2-dev/vae` téléchargés dans le cache HF.
 
+**Mise à jour 2026-12-27** (demande n° 5 de Fluxforge Studio) : le VAE vient désormais de
+`black-forest-labs/FLUX.2-small-decoder` @ `a3efc24` (Apache-2.0, sans gate) au lieu de `FLUX.2-dev` (non
+commercial). Comparaison octet par octet de l'encodeur, de `quant_conv` et de `bn` : 110 tenseurs sur 111
+identiques à `FLUX.2-dev` @ `26afe3a` ; le 111e est `bn.num_batches_tracked`, jamais lu. Les clés sont au format
+BFL (`FluxVAEKeys` les convertit ; projections d'attention stockées en conv 1×1). Non retenu :
+`FLUX.2-klein-4B/vae`, aux clés diffusers mais en BF16 (poids arrondis, 1,7e-3 en L2 relatif).
+
 **Ouvert** : format des clés du dépôt DINOv3 officiel (à relire en T-3.1).

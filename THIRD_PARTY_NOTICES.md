@@ -29,7 +29,7 @@ Apache-2.0 text: https://www.apache.org/licenses/LICENSE-2.0 — the idol-sdk co
 | `speridlabs/idol` (denoiser, decoders, BiRefNet) | Speri Labs | Apache-2.0 |
 | `speridlabs/idol-turbo` (phase LoRAs) | Speri Labs | Apache-2.0 |
 | `facebook/dinov3-vith16plus-pretrain-lvd1689m` | Meta | DINOv3 Licence — gated, terms accepted on Hugging Face |
-| `black-forest-labs/FLUX.2-dev` (`vae/`, encoder only) | Black Forest Labs | FLUX Non-Commercial License — gated |
+| `black-forest-labs/FLUX.2-small-decoder` (`full_encoder_small_decoder.safetensors`, encoder only) | Black Forest Labs | Apache-2.0 |
 
 Whoever runs the code downloads these weights under their own account and is bound by their terms. Read
 them before any commercial use; nothing here grants rights on the weights.

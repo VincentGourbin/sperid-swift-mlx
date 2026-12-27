@@ -12,7 +12,7 @@ public enum IdolWeights {
     public static let idolRevision = "2731c2291fc65a797c5cb627a5e5526fc1490902"
     public static let turboRepo = "speridlabs/idol-turbo"
     public static let turboRevision = "45cdd41f1f4d6d70496daa7d619f57ad79307a37"
-    /// ComfyUI repack: the only ungated copy of the DINOv3 ViT-H+/16 and FLUX.2 VAE weights.
+    /// ComfyUI repack: an ungated copy of the DINOv3 ViT-H+/16 and FLUX.2 VAE weights.
     /// Not used by default: see `docs/knowledge/decisions/weights-source.md` (licences).
     public static let comfyRepo = "Comfy-Org/Idol"
     public static let comfyRevision = "e907d8dca6c465735eaf4ce9b3a3c2c6401d5705"
@@ -47,11 +47,13 @@ public enum IdolWeights {
         repoID: "facebook/dinov3-vith16plus-pretrain-lvd1689m", revision: "c807c9eeea853df70aec4069e6f56b28ddc82acc",
         path: "model.safetensors", size: 3_362_432_800,
         sha256: "3e1d4d18b9bfa9f28fad8e9de6a783f1313532d3460efa4cd0b12521d81d1a4d", gated: true)
-    /// The FLUX.2 VAE (only its encoder is used), official repository (gated: accept the FLUX.2-dev terms).
+    /// The FLUX.2 VAE (only its encoder is used), from Black Forest Labs' ungated Apache-2.0 repository. The
+    /// encoder, `quant_conv` and latent statistics equal those of the non-commercial `FLUX.2-dev` bit for bit
+    /// (compared 2026-12-27); the names follow BFL's layout (`FluxVAEKeys`).
     public static let flux2VAE = HubFile(
-        repoID: "black-forest-labs/FLUX.2-dev", revision: "26afe3a78bb242c0a8bb181dcc8937bb16e5c66c",
-        path: "vae/diffusion_pytorch_model.safetensors", size: 336_213_556,
-        sha256: "d64f3a68e1cc4f9f4e29b6e0da38a0204fe9a49f2d4053f0ec1fa1ca02f9c4b5", gated: true)
+        repoID: "black-forest-labs/FLUX.2-small-decoder", revision: "a3efc24f613ef42d9428af62fdbd6f5fd8856c4a",
+        path: "full_encoder_small_decoder.safetensors", size: 249_519_092,
+        sha256: "ea4273f02d1fafbf8e1d1c2cf6018ed8748652eb0bf34f2dd91171f16f15ab62")
     public static let encoderFiles: [HubFile] = [dinov3, flux2VAE]
 
     /// The files `speridlabs/idol` itself publishes (≈ 3.1 GB, Apache-2.0).
@@ -84,6 +86,12 @@ public enum IdolWeights {
     public static let turboLoRAContract = WeightContract(file: turboLoRA.path, tensorCount: 448, anchors: [
         "blocks.0.attn.qkv.slow_A": [32, 1024],
         "blocks.0.attn.qkv.slow_B": [3072, 32],
+    ])
+    public static let flux2VAEContract = WeightContract(file: flux2VAE.path, tensorCount: 251, anchors: [
+        "encoder.conv_in.weight": [128, 3, 3, 3],
+        "encoder.mid.attn_1.q.weight": [512, 512, 1, 1],
+        "encoder.quant_conv.weight": [64, 64, 1, 1],
+        "bn.running_mean": [128],
     ])
     public static let dinov3Contract = WeightContract(file: dinov3Comfy.path, tensorCount: 615, anchors: [
         "embeddings.patch_embeddings.weight": [1280, 3, 16, 16],
